@@ -72,10 +72,18 @@ The system prompt SHALL be sent with every model call and SHALL NOT be saved amo
 - **THEN** the second turn's model call carries only the new prompt text, and the stored messages contain no system prompt
 
 ### Requirement: The chat model follows the LLM settings
-The agent SHALL use the provider selected by `LLM__PROVIDER`, with that provider's model name and API key from the settings.
+The agent SHALL use the provider selected by `LLM__PROVIDER`, with that provider's model name and API key from the settings. With the `deepseek` provider, each model call SHALL ask DeepSeek for non-thinking mode.
+
+#### Scenario: DeepSeek by default
+- **WHEN** `LLM__PROVIDER` is not set and `LLM__DEEPSEEK__MODEL` is not set
+- **THEN** the agent calls the DeepSeek model `deepseek-flash`
+
+#### Scenario: DeepSeek without thinking
+- **WHEN** the active provider is `deepseek`
+- **THEN** each model call asks DeepSeek for non-thinking mode
 
 #### Scenario: Anthropic by default
-- **WHEN** `LLM__PROVIDER` is not set and `LLM__ANTHROPIC__MODEL` is not set
+- **WHEN** `LLM__PROVIDER=anthropic` and `LLM__ANTHROPIC__MODEL` is not set
 - **THEN** the agent calls the Anthropic model `claude-haiku-4-5`
 
 #### Scenario: OpenAI

@@ -43,7 +43,11 @@ The children of a turn's `invoke_agent` span, ordered by start time, SHALL match
 - **THEN** the children of `invoke_agent`, by start time, are `chat`, `execute_tool check_capacity`, `chat`, `execute_tool calculate_quote`, `chat`
 
 ### Requirement: Chat spans name the provider and model
-Each `chat` span SHALL carry `gen_ai.provider.name` (`anthropic` or `openai`) and `gen_ai.request.model` (the model the agent is configured with), plus `gen_ai.response.model` and `gen_ai.response.id` when the provider returns them. The `invoke_agent` span SHALL NOT carry provider or model attributes; its `chat` children do.
+Each `chat` span SHALL carry `gen_ai.provider.name` (`deepseek`, `anthropic` or `openai`) and `gen_ai.request.model` (the model the agent is configured with), plus `gen_ai.response.model` and `gen_ai.response.id` when the provider returns them. The `invoke_agent` span SHALL NOT carry provider or model attributes; its `chat` children do.
+
+#### Scenario: DeepSeek by default
+- **WHEN** the agent runs with `LLM__PROVIDER` not set and model `deepseek-flash`
+- **THEN** each `chat` span is named `chat deepseek-flash` and carries `gen_ai.provider.name` = `deepseek` and `gen_ai.request.model` = `deepseek-flash`
 
 #### Scenario: Anthropic by default
 - **WHEN** the agent runs with `LLM__PROVIDER=anthropic` and model `claude-haiku-4-5`
