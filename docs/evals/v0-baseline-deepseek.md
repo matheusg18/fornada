@@ -172,19 +172,23 @@ Caveats:
 
 ## 9. Cost: metric versus billed
 
-<!-- TODO(human): fill from DeepSeek's usage console for 2026-12-01, 17:05–17:10 UTC
-     (task 5.2). Suggested shape:
+DeepSeek's usage export for the API key (one hourly bucket, 2026-12-01 17:00–18:00 UTC) covers both suite runs and the live check of task 4.1 (one 4-call conversation, US$ 0.0036 by the metric). Nothing else used the key in that hour.
 
-| | Metric (`summary.json`) | Billed (DeepSeek console) |
-|---|---|---|
-| Both runs, US$ | 0.4805 | … |
-| Input tokens, cache hit | (priced as miss) | … |
-| Input tokens, cache miss | — | … |
+| | Tokens | Metric's price (peak, no cache) | Billed price (off-peak) |
+|---|---|---|---|
+| Input, cache hit | 1,231,232 (89% of input) | US$ 0.30 / M | US$ 0.003 / M |
+| Input, cache miss | 153,718 | US$ 0.30 / M | US$ 0.15 / M |
+| Output | 57,170 | US$ 1.20 / M | US$ 0.60 / M |
+| **Total** | 513 requests | **US$ 0.4841** | **US$ 0.0611** |
 
-     Then one sentence: the over-statement in percent, and whether it is large enough
-     for a follow-up change that prices cache reads (design decision 5). The runs were
-     off-peak, so the bill also carries the off-peak discount; separate the two if the
-     console allows. -->
+The metric's total (both runs, US$ 0.4805, plus the live check, US$ 0.0036) equals these token counts priced at the metric's rates to the cent fraction, so the token counts the app records are DeepSeek's.
+
+The bill is 13% of the metric: the metric over-states DeepSeek's cost about 8x. The two causes, from the same tokens:
+
+- **Cache hits** (design decision 5): at peak price with cache-hit pricing the bill would be US$ 0.1221, a quarter of the metric. Each turn resends the system prompt, the tool definitions and the earlier turns, so 89% of input tokens are cache hits.
+- **Off-peak hours** (design decision 4): the runs fell outside DeepSeek's peak hours, which halves every price, giving US$ 0.0611.
+
+Per conversation, the billed cost is about US$ 0.0006 (US$ 0.0611 over 104 conversations and the live check), against US$ 0.0046 by the metric.
 
 ## 10. Gate thresholds
 
