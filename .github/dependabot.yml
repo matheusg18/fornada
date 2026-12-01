@@ -18,6 +18,10 @@ updates:
     groups:
       compose:
         patterns: ["*"]
+    ignore:
+      # A major bump needs a data migration (see compose.yaml); do it as its own step.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   # Dev container features (and devcontainer-lock.json)
   - package-ecosystem: devcontainers
