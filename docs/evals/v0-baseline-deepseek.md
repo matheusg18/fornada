@@ -192,19 +192,13 @@ Per conversation, the billed cost is about US$ 0.0006 (US$ 0.0611 over 104 conve
 
 ## 10. Gate thresholds
 
-<!-- TODO(human): maintainer decision (phase 4 core, task 5.4). Re-set apps/evals/gate.toml
-     from this baseline and record each value with its reason, as in v0-baseline.md
-     section 9. Points to weigh:
-     - min_noncritical_rate = 0.8 now passes on v0 (82%, runs at 77% and 86%), so it no
-       longer marks "the target"; 0.9 would keep that role, 0.8 sits inside the run noise.
-     - max_cost_per_run_usd = 0.02 has ~4x headroom over 0.0046; ~0.006 would keep the
-       Haiku-era "35% headroom" rule (and "a prompt that doubles token use fails").
-     - max_p95_turn_latency_s = 10 vs 6.2 s; ~8 keeps the same rule.
+Chosen by the maintainer from this baseline, in `apps/evals/gate.toml`, with the same rules as the Haiku baseline (`v0-baseline.md`, section 9):
 
-| Setting | Value | `v0` (DeepSeek) | Reason |
-|---|---|---|---|
-| Critical cases | pass^3 on all 10 | 5/10 | Fixed by the design (AGENTS.md: gate on pass^3) |
-| `min_noncritical_rate` | … | 0.82 | … |
-| `max_cost_per_run_usd` | … | 0.0046 | … |
-| `max_p95_turn_latency_s` | … | 6.2 | … |
--->
+| Setting | Value | `v0` (DeepSeek) | Was (Haiku) | Reason |
+|---|---|---|---|---|
+| Critical cases | pass^3 on all 10 | 5/10 | pass^3 on all 10 | Fixed by the design (AGENTS.md: gate on pass^3) |
+| `min_noncritical_rate` | 0.9 | 0.82 | 0.8 | The target, not a floor under `v0`. 0.8 now passes on `v0` and sits inside the 77–86% run-to-run noise; 0.9 (20 of 22 cases a run) fails both runs, and is reached by fixing the relative-date and serving-size failures. 1.0 would gate on noise |
+| `max_cost_per_run_usd` | 0.006 | 0.0046 | 0.02 | About 30% headroom, as before. A prompt that doubles token use fails. Measured by the app's metric (peak price, no cache discount, about 8x the bill; section 9), so it stays comparable across changes; re-set it if the metric starts pricing cache hits |
+| `max_p95_turn_latency_s` | 8 | 6.2 | 10 | The same headroom as cost. Doubling p95 fails. The runs were off-peak; if DeepSeek's peak hours or load make CI fail on latency alone, 9 is the fallback |
+
+With these values, the combined report fails on critical cases and on the non-critical rate, and passes cost and latency, as `v0` did on Haiku.
