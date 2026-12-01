@@ -19,14 +19,17 @@ class ScriptedChatModel(BaseChatModel):
     answers: list[AIMessage]
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     bound_tools: list[Any] = Field(default_factory=list)
+    # What `_get_ls_params()` reports; by default what `ChatAnthropic` reports,
+    # so spans name a real provider and model.
+    ls_provider: str = "anthropic"
+    ls_model_name: str = "claude-haiku-4-5"
 
     @property
     def _llm_type(self) -> str:
         return "scripted"
 
     def _get_ls_params(self, stop: list[str] | None = None, **kwargs: Any) -> LangSmithParams:
-        # What `ChatAnthropic` reports, so spans name a real provider and model.
-        return LangSmithParams(ls_provider="anthropic", ls_model_name="claude-haiku-4-5")
+        return LangSmithParams(ls_provider=self.ls_provider, ls_model_name=self.ls_model_name)
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Runnable[Any, Any]:
         self.bound_tools = list(tools)

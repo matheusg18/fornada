@@ -12,6 +12,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatResult
 from langchain_core.tools import ToolException, tool
+from langchain_deepseek import ChatDeepSeek
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from opentelemetry import trace
@@ -260,6 +261,18 @@ async def test_chat_span_names_the_provider_and_model(spans: InMemorySpanExporte
     assert attrs(chat)[tracing.GEN_AI_REQUEST_MODEL] == "claude-haiku-4-5"
 
 
+async def test_chat_span_names_deepseek(spans: InMemorySpanExporter) -> None:
+    model = ScriptedChatModel(
+        answers=[AIMessage("Olá!")], ls_provider="deepseek", ls_model_name="deepseek-flash"
+    )
+    agent, _ = build(model)
+    await agent.reply(uuid.uuid4(), "oi")
+
+    (chat,) = [s for s in spans.get_finished_spans() if s.name == "chat deepseek-flash"]
+    assert attrs(chat)[tracing.GEN_AI_PROVIDER_NAME] == "deepseek"
+    assert attrs(chat)[tracing.GEN_AI_REQUEST_MODEL] == "deepseek-flash"
+
+
 async def test_chat_span_carries_prompt_version_and_session(spans: InMemorySpanExporter) -> None:
     agent, _ = build(ScriptedChatModel(answers=[AIMessage("Olá!")]))
     conversation = uuid.uuid4()
@@ -347,8 +360,10 @@ def test_langchain_models_report_provider_and_model() -> None:
         model_name="claude-haiku-4-5", api_key=SecretStr("sk-ant-test"), timeout=None, stop=None
     )
     openai = ChatOpenAI(model="gpt-5-mini", api_key=SecretStr("sk-test"))
+    deepseek = ChatDeepSeek(model="deepseek-flash", api_key=SecretStr("sk-ds-test"))
 
     for model, provider, name in [
+        (deepseek, "deepseek", "deepseek-flash"),
         (anthropic, "anthropic", "claude-haiku-4-5"),
         (openai, "openai", "gpt-5-mini"),
     ]:
