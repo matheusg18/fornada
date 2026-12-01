@@ -74,7 +74,7 @@ The thresholds in `apps/evals/gate.toml` are the maintainer's decision (phase 4 
 ## Risks / Trade-offs
 
 - [Customer messages go to a provider hosted outside Brazil, with different data-use terms] → Record it in the phase 7 LGPD map. Seed and simulated data are fake, so nothing real is sent today.
-- [`deepseek-flash` is an alias; DeepSeek can move it to a new snapshot] → `gen_ai.response.model` records the snapshot each call was served by, and the baseline document records it. A baseline comparison across snapshots is flagged, not trusted.
+- [`deepseek-flash` is an alias; DeepSeek can move it to a new snapshot] → DeepSeek returns the alias, not the snapshot, as the response model (`gen_ai.response.model` = `deepseek-flash`, seen in task 4.1), so traces cannot tell snapshots apart. The baseline document records the snapshot DeepSeek's docs name on the run date. A baseline comparison across snapshots is flagged, not trusted.
 - [Tool-calling quality differs from Haiku (wrong tool args, skipped tools)] → That is what the re-baseline measures. Nothing is fixed before a failing case exists.
 - [Langfuse has no price for `deepseek-flash`, so its cost column may be empty] → The app's own `fornada.gen_ai.cost` metric and the eval report do not depend on Langfuse. A Langfuse model definition can be added in its UI; it is not repo state.
 - [Removing the default `anthropic` breaks a `.env` that sets only the Anthropic key] → The startup error names `LLM__DEEPSEEK__API_KEY`; `.env.example` and AGENTS.md document both ways out.

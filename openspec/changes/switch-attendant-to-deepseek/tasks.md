@@ -20,14 +20,14 @@
 
 ## 4. Live check
 
-- [ ] 4.1 With `LLM__DEEPSEEK__API_KEY` in the root `.env` and `TELEMETRY__ENABLED=true`, start the API (`uv run task dev`) and play one conversation that calls at least two tools in a row (for example a quote: `check_capacity` then `calculate_quote`). Verify the reply is in Portuguese, the tool calls succeed, the startup log names `llm_provider=deepseek` with no price WARNING, and the Langfuse trace shows `chat deepseek-flash` spans with `gen_ai.provider.name = deepseek`, token usage and a `gen_ai.response.model` snapshot
-- [ ] 4.2 In the same run, verify in Kibana (Fornada metrics dashboard, Model control) that `fornada.gen_ai.cost` has a `deepseek-flash` series and that the Collector log shows no metric rejections
+- [x] 4.1 With `LLM__DEEPSEEK__API_KEY` in the root `.env` and `TELEMETRY__ENABLED=true`, start the API (`uv run task dev`) and play one conversation that calls at least two tools in a row (for example a quote: `check_capacity` then `calculate_quote`). Verify the reply is in Portuguese, the tool calls succeed, the startup log names `llm_provider=deepseek` with no price WARNING, and the Langfuse trace shows `chat deepseek-flash` spans with `gen_ai.provider.name = deepseek`, token usage and `gen_ai.response.model` (DeepSeek returns the alias `deepseek-flash`, not a snapshot; see design.md, Risks)
+- [x] 4.2 In the same run, verify in Kibana (Fornada metrics dashboard, Model control) that `fornada.gen_ai.cost` has a `deepseek-flash` series and that the Collector log shows no metric rejections
 
 ## 5. Baseline on DeepSeek
 
 - [ ] 5.1 Run the golden suite twice on the same commit with the `v0` prompt and `LLM__PROVIDER=deepseek` (`uv run task evals` in `apps/evals`, twice), then the combined report (`uv run task evals:report <run1> <run2>`). Verify both runs finish without run errors (`failed` is false for every case run in `summary.json`)
 - [ ] 5.2 Note DeepSeek's billed cost and cache-hit tokens for the runs' time window from DeepSeek's usage console, to size the cache over-statement (design decision 5)
-- [ ] 5.3 Write `docs/evals/v0-baseline-deepseek.md` with the same sections as `docs/evals/v0-baseline.md`, plus a side-by-side table against Haiku (critical pass^3, non-critical rate, per category, cost per conversation, p95 turn latency) and the cache gap from 5.2. Link it from `v0-baseline.md` and from `apps/evals/README.md`'s cost note. Verify every number in it comes from the two runs' `summary.json` or the combined report
+- [ ] 5.3 Write `docs/evals/v0-baseline-deepseek.md` with the same sections as `docs/evals/v0-baseline.md`, plus a side-by-side table against Haiku (critical pass^3, non-critical rate, per category, cost per conversation, p95 turn latency) the cache gap from 5.2, and the snapshot DeepSeek's docs name for `deepseek-flash` on the run date. Link it from `v0-baseline.md` and from `apps/evals/README.md`'s cost note. Verify every number in it comes from the two runs' `summary.json` or the combined report
 - [ ] 5.4 Maintainer decision (phase 4 core): re-set the thresholds in `apps/evals/gate.toml` from the new baseline and record the reasons in section 9 of the new document. Verify `uv run task evals:report <run1> <run2>` gives the expected gate result for `v0` with the new values
 
 ## 6. Documentation
