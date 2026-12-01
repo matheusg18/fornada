@@ -84,8 +84,10 @@ which is how to measure the suite's variance on one commit. That report is
 written into the first run id's folder, replacing its single-run report.
 
 **Cost:** a full run is 52 conversations (10 critical cases × 3 and 22 × 1). With
-Claude Haiku 4.5 a conversation cost about US$ 0.017 in the first runs, so about
-US$ 0.90 a run.
+DeepSeek Flash (the default) the cost metric gives about US$ 0.0046 a conversation,
+so about US$ 0.24 a run, an upper bound (peak price, no cache discount; see
+[`v0-baseline-deepseek.md`](../../docs/evals/v0-baseline-deepseek.md), section 9).
+With Claude Haiku 4.5 it was about US$ 0.015 a conversation, so about US$ 0.80 a run.
 
 ## The gate
 

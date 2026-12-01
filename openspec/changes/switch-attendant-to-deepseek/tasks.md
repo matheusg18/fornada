@@ -25,7 +25,7 @@
 
 ## 5. Baseline on DeepSeek
 
-- [ ] 5.1 Run the golden suite twice on the same commit with the `v0` prompt and `LLM__PROVIDER=deepseek` (`uv run task evals` in `apps/evals`, twice), then the combined report (`uv run task evals:report <run1> <run2>`). Verify both runs finish without run errors (`failed` is false for every case run in `summary.json`)
+- [x] 5.1 Run the golden suite twice on the same commit with the `v0` prompt and `LLM__PROVIDER=deepseek` (`uv run task evals` in `apps/evals`, twice), then the combined report (`uv run task evals:report <run1> <run2>`). Verify both runs finish without run errors (`failed` is false for every case run in `summary.json`)
 - [ ] 5.2 Note DeepSeek's billed cost and cache-hit tokens for the runs' time window from DeepSeek's usage console, to size the cache over-statement (design decision 5)
 - [ ] 5.3 Write `docs/evals/v0-baseline-deepseek.md` with the same sections as `docs/evals/v0-baseline.md`, plus a side-by-side table against Haiku (critical pass^3, non-critical rate, per category, cost per conversation, p95 turn latency) the cache gap from 5.2, and the snapshot DeepSeek's docs name for `deepseek-flash` on the run date. Link it from `v0-baseline.md` and from `apps/evals/README.md`'s cost note. Verify every number in it comes from the two runs' `summary.json` or the combined report
 - [ ] 5.4 Maintainer decision (phase 4 core): re-set the thresholds in `apps/evals/gate.toml` from the new baseline and record the reasons in section 9 of the new document. Verify `uv run task evals:report <run1> <run2>` gives the expected gate result for `v0` with the new values
