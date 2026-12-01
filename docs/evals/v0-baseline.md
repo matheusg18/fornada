@@ -1,6 +1,6 @@
 # `v0` baseline of the golden suite
 
-The golden suite (`apps/evals`) run twice on the same commit, before any fix. Every later change is compared against these numbers. The thresholds in `apps/evals/gate.toml` are set from them (section 9).
+The golden suite (`apps/evals`) run twice on the same commit, before any fix, with Claude Haiku 4.5 as the attendant's model. Since DeepSeek Flash became the default model, the reference for later changes is [`v0-baseline-deepseek.md`](v0-baseline-deepseek.md); this file stays the record of `v0` on Haiku (`LLM__PROVIDER=anthropic`). The Haiku-era thresholds in `apps/evals/gate.toml` were set from them (section 9).
 
 ## 1. What ran
 

@@ -38,8 +38,9 @@ def make_call_model(
     to `fornada.gen_ai.cost`.
     """
     model_with_tools = model.bind_tools(list(tools))
-    # Read once, when the graph is built: `ChatAnthropic` and `ChatOpenAI` give
-    # fixed values, which match semconv's `gen_ai.provider.name` (design.md, decision 4).
+    # Read once, when the graph is built: `ChatDeepSeek`, `ChatAnthropic` and
+    # `ChatOpenAI` give fixed values, which match semconv's `gen_ai.provider.name`
+    # (design.md, decision 4).
     ls = model._get_ls_params()
     provider, request_model = ls.get("ls_provider"), ls.get("ls_model_name")
 

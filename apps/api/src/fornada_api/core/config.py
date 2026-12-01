@@ -1,7 +1,7 @@
 """Application settings, read from the environment and the root `.env`.
 
 Settings are grouped into namespaces. A nested value is addressed in the
-environment with a double underscore: `LLM__ANTHROPIC__API_KEY`.
+environment with a double underscore: `LLM__DEEPSEEK__API_KEY`.
 """
 
 from decimal import Decimal
@@ -20,7 +20,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-LlmProvider = Literal["anthropic", "openai"]
+LlmProvider = Literal["deepseek", "anthropic", "openai"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
@@ -41,6 +41,15 @@ class ProviderSettings(BaseModel):
         return self.model == default_model or bool(prices_set)
 
 
+class DeepSeekSettings(ProviderSettings):
+    model: str = "deepseek-flash"
+    # api-docs.deepseek.com/quick_start/pricing, read 2026-12-01: the peak-hour
+    # cache-miss input and output prices (off-peak is half). Cache hits are
+    # priced as input too, so the cost metric is an upper bound.
+    input_usd_per_mtok: Decimal = Field(default=Decimal("0.30"), ge=0)
+    output_usd_per_mtok: Decimal = Field(default=Decimal("1.20"), ge=0)
+
+
 class AnthropicSettings(ProviderSettings):
     model: str = "claude-haiku-4-5"
     # claude-api skill model table, cached 2026-10-06.
@@ -56,7 +65,8 @@ class OpenAISettings(ProviderSettings):
 
 
 class LlmSettings(BaseModel):
-    provider: LlmProvider = "anthropic"
+    provider: LlmProvider = "deepseek"
+    deepseek: DeepSeekSettings = DeepSeekSettings()
     anthropic: AnthropicSettings = AnthropicSettings()
     openai: OpenAISettings = OpenAISettings()
 

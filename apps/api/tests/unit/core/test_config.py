@@ -25,8 +25,8 @@ DB_URL = "postgresql://fornada:db-secret@postgres:5432/fornada"
 
 @pytest.fixture
 def with_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The required settings: an Anthropic key and a database URL."""
-    monkeypatch.setenv("LLM__ANTHROPIC__API_KEY", "sk-ant-test")
+    """The required settings: a DeepSeek key (the default provider) and a database URL."""
+    monkeypatch.setenv("LLM__DEEPSEEK__API_KEY", "sk-ds-test")
     monkeypatch.setenv("DB__URL", DB_URL)
 
 
@@ -60,8 +60,8 @@ def test_missing_env_file_is_not_an_error(with_key: None, tmp_path: Path) -> Non
 
 
 def test_nested_provider_key(with_key: None) -> None:
-    key = load().llm.anthropic.api_key
-    assert key is not None and key.get_secret_value() == "sk-ant-test"
+    key = load().llm.deepseek.api_key
+    assert key is not None and key.get_secret_value() == "sk-ds-test"
 
 
 def test_lowercase_variable_name(with_key: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,7 +73,18 @@ def test_lowercase_variable_name(with_key: None, monkeypatch: pytest.MonkeyPatch
 
 
 def test_default_provider(with_key: None) -> None:
-    assert load().llm.provider == "anthropic"
+    settings = load()
+    assert settings.llm.provider == "deepseek"
+    assert settings.llm.active.model == "deepseek-flash"
+
+
+def test_switch_to_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM__PROVIDER", "anthropic")
+    monkeypatch.setenv("LLM__ANTHROPIC__API_KEY", "sk-ant-test")
+    monkeypatch.setenv("DB__URL", DB_URL)
+    settings = load()
+    assert settings.llm.provider == "anthropic"
+    assert settings.llm.active.model == "claude-haiku-4-5"
 
 
 def test_switch_to_openai(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,6 +104,7 @@ def test_unknown_provider(with_key: None, monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_model_defaults(with_key: None) -> None:
     llm = load().llm
+    assert llm.deepseek.model == "deepseek-flash"
     assert llm.anthropic.model == "claude-haiku-4-5"
     assert llm.openai.model == "gpt-5-mini"
 
@@ -104,6 +116,9 @@ def test_model_override(with_key: None, monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_price_defaults(with_key: None) -> None:
     llm = load().llm
+    # DeepSeek's defaults are its peak-hour prices.
+    assert llm.deepseek.input_usd_per_mtok == Decimal("0.30")
+    assert llm.deepseek.output_usd_per_mtok == Decimal("1.20")
     assert llm.anthropic.input_usd_per_mtok == Decimal("1.00")
     assert llm.anthropic.output_usd_per_mtok == Decimal("5.00")
     assert llm.openai.input_usd_per_mtok == Decimal("0.25")
@@ -143,19 +158,29 @@ def test_overridden_prices_match_any_model(with_key: None, monkeypatch: pytest.M
     assert load().llm.anthropic.prices_match_model is True
 
 
-def test_active_provider_without_key() -> None:
+def test_default_provider_without_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only the old default's key: the startup error names the new default's.
+    monkeypatch.setenv("LLM__ANTHROPIC__API_KEY", "sk-ant-test")
+    with pytest.raises(ConfigError, match="LLM__DEEPSEEK__API_KEY"):
+        load()
+
+
+def test_active_provider_without_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM__PROVIDER", "anthropic")
     with pytest.raises(ConfigError, match="LLM__ANTHROPIC__API_KEY"):
         load()
 
 
 def test_active_provider_with_empty_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM__ANTHROPIC__API_KEY", "  ")
-    with pytest.raises(ConfigError, match="LLM__ANTHROPIC__API_KEY"):
+    monkeypatch.setenv("LLM__DEEPSEEK__API_KEY", "  ")
+    with pytest.raises(ConfigError, match="LLM__DEEPSEEK__API_KEY"):
         load()
 
 
 def test_inactive_provider_without_key(with_key: None) -> None:
-    assert load().llm.openai.api_key is None
+    llm = load().llm
+    assert llm.anthropic.api_key is None
+    assert llm.openai.api_key is None
 
 
 # --- secrets -----------------------------------------------------------------
@@ -164,7 +189,7 @@ def test_inactive_provider_without_key(with_key: None) -> None:
 def test_api_key_is_masked(with_key: None) -> None:
     settings = load()
     for text in (str(settings), repr(settings), str(settings.model_dump())):
-        assert "sk-ant-test" not in text
+        assert "sk-ds-test" not in text
 
 
 def test_config_error_does_not_leak_keys(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,7 +208,7 @@ def test_config_error_does_not_leak_keys(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_missing_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM__ANTHROPIC__API_KEY", "sk-ant-test")
+    monkeypatch.setenv("LLM__DEEPSEEK__API_KEY", "sk-ds-test")
     with pytest.raises(ConfigError, match="DB__URL"):
         load()
 
