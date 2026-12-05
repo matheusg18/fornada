@@ -202,4 +202,3 @@ Chosen by the maintainer from this baseline, in `apps/evals/gate.toml`, with the
 | `max_p95_turn_latency_s` | 8 | 6.2 | 10 | The same headroom as cost. Doubling p95 fails. The runs were off-peak; if DeepSeek's peak hours or load make CI fail on latency alone, 9 is the fallback |
 
 With these values, the combined report fails on critical cases and on the non-critical rate, and passes cost and latency, as `v0` did on Haiku.
-
