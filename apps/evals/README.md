@@ -102,6 +102,42 @@ without gating:
 
 The critical cases always gate. The ceilings are set from the `v0` baseline.
 
+## In CI
+
+The `evals` job in `.github/workflows/ci.yaml` runs the suite on pull requests to
+`main` that change any of these paths, and on manual dispatch (Actions, CI, Run
+workflow):
+
+- `apps/api/src/`: the agent, its prompt, its tools and its settings;
+- `apps/evals/`: the suite, its dataset and `gate.toml`;
+- `.devcontainer/db/`: schema and seed;
+- `pyproject.toml`, `uv.lock`, `apps/api/pyproject.toml`, `.python-version`: dependencies;
+- `.github/workflows/ci.yaml`: the job itself.
+
+It runs `uv run task evals --run-id ci-<run id>-<attempt>` against a Postgres
+service container, with `LLM__PROVIDER=deepseek` and the key from the repository
+secret `LLM__DEEPSEEK__API_KEY`, and telemetry off.
+
+- **Job summary:** a headline such as `Gate: FAIL (informative) - critical 5/10 -
+  non-critical 82%`, built from `summary.json`, followed by `report.md`. When the
+  report is over GitHub's 1 MiB summary limit, only the headline and a pointer to
+  the artifact.
+- **Artifact:** `evals-ci-<run id>-<attempt>`, the run's `reports/` folder.
+
+**The gate is informative.** `v0` fails it, so a failing gate leaves the job
+green, and the job is not a required check. The job fails only when the suite
+breaks before writing `summary.json`. The gate starts blocking in the first change
+that fixes a failure in the prompt or the agent.
+
+**One run is not a verdict.** Some cases flip between runs on the same commit (3
+of 32 in the baseline), and one failed run out of three fails a critical case, so
+the critical count can move by one or two with no change. To compare, run the
+suite twice and report over both runs (`evals:report <a> <b>`).
+
+**Forks and Dependabot** get no Actions secrets, so for their pull requests the job
+skips the suite and says so in the summary. A pull request that changes none of
+the paths above skips it too.
+
 ## Adding a case
 
 1. Start from a coded conversation that shows the failure, and cite it as `source`.

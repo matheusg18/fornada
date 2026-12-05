@@ -25,9 +25,9 @@
 
 ## 4. Dependabot and docs
 
-- [ ] 4.1 Add a `github-actions` ecosystem entry to `.github/dependabot.yml` (directory `/`, weekly, one group), with a comment in the file's style. Verify the file parses (`python -c "import yaml; yaml.safe_load(open('.github/dependabot.yml'))"`) and, after merge, that the repo's Insights, Dependency graph, Dependabot page lists the new ecosystem
-- [ ] 4.2 In `apps/evals/README.md`, add a "In CI" section: when the eval job runs (the path list), what the job summary and artifact hold, that the gate is informative until the first prompt or agent fix, why a single run's critical result can flip, and that forks and Dependabot skip the suite. Verify every path and command in the section matches `ci.yaml`
-- [ ] 4.3 In `AGENTS.md`, add a short CI entry to the dev environment section (the two jobs, `check` required through a `main` ruleset set in the UI, `evals` informative, the secret's name, Postgres and uv pinned to the dev container's versions with the drift step), and update the "Evals" section's line that the suite is not part of any `task check` to mention the CI job. Verify by reading the diff against `ci.yaml`
+- [x] 4.1 Add a `github-actions` ecosystem entry to `.github/dependabot.yml` (directory `/`, weekly, one group), with a comment in the file's style. Verify the file parses (`python -c "import yaml; yaml.safe_load(open('.github/dependabot.yml'))"`) and, after merge, that the repo's Insights, Dependency graph, Dependabot page lists the new ecosystem
+- [x] 4.2 In `apps/evals/README.md`, add a "In CI" section: when the eval job runs (the path list), what the job summary and artifact hold, that the gate is informative until the first prompt or agent fix, why a single run's critical result can flip, and that forks and Dependabot skip the suite. Verify every path and command in the section matches `ci.yaml`
+- [x] 4.3 In `AGENTS.md`, add a short CI entry to the dev environment section (the two jobs, `check` required through a `main` ruleset set in the UI, `evals` informative, the secret's name, Postgres and uv pinned to the dev container's versions with the drift step), and update the "Evals" section's line that the suite is not part of any `task check` to mention the CI job. Verify by reading the diff against `ci.yaml`
 
 ## 5. First runs
 
