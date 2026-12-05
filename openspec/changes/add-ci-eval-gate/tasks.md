@@ -31,12 +31,12 @@
 
 ## 5. First runs
 
-- [ ] 5.1 Open the PR for this change (it touches `ci.yaml`, so the eval job runs). Verify that `check` passes with the integration tests run (the API's and the suite's counts in the log, none skipped for `TEST_DATABASE_URI`), that `evals` ends green with the headline and report in its summary and the artifact attached, and that the headline's numbers are within the baseline's run-to-run range (`docs/evals/v0-baseline-deepseek.md`, section 2). Note the numbers and the run link in the PR description
-- [ ] 5.2 Check the artifact for the key: download it (`gh run download`) and search it for the key's value in a way that never prints the key (for example, `grep -rqF -- "$KEY"` with `KEY` set in the shell from the local `.env`). Verify no match
-- [ ] 5.3 Verify the filter's negative path on GitHub: push a commit that touches only a file under `docs/` to the PR branch (or a throwaway branch with a PR) and confirm `evals` ends green with the "no path changed" summary while `check` runs. Revert the commit if it was only for the test
+- [x] 5.1 Open the PR for this change (it touches `ci.yaml`, so the eval job runs). Verify that `check` passes with the integration tests run (the API's and the suite's counts in the log, none skipped for `TEST_DATABASE_URI`), that `evals` ends green with the headline and report in its summary and the artifact attached, and that the headline's numbers are within the baseline's run-to-run range (`docs/evals/v0-baseline-deepseek.md`, section 2). Note the numbers and the run link in the PR description
+- [x] 5.2 Check the artifact for the key: download it (`gh run download`) and search it for the key's value in a way that never prints the key (for example, `grep -rqF -- "$KEY"` with `KEY` set in the shell from the local `.env`). Verify no match
+- [ ] 5.3 Verify the filter's negative path on GitHub after merge: on the first pull request that changes only files under `docs/`, confirm `evals` ends green with the "no path changed" summary while `check` runs. It cannot be seen before merge: a commit on this change's branch is diffed with the whole pull request, which includes `ci.yaml`, and a branch cut from `main` has no workflow yet (tried on this PR, then reverted). The filter's shell was verified locally against real commits in 3.2
 - [ ] 5.4 Maintainer: create a branch ruleset on `main` (Settings, Rules, Rulesets, New branch ruleset: target `main`, "Require status checks to pass" with `check`, no bypass actors). Verify on the PR that `check` shows as Required and `evals` does not
 
 ## Workflow follow-up
 
-- After merge, archive the change, sync the `ci-workflow` spec and note in the archive the date the ruleset was turned on.
+- After merge, record 5.3's result and that Dependabot's page lists the `github-actions` ecosystem (4.1), then archive the change, sync the `ci-workflow` spec and note in the archive the date the ruleset was turned on.
 - The change that first fixes a failure in the prompt or the agent makes the eval gate blocking: it decides what counts as a regression and how flaky cases are handled, and it closes phase 4's "done when" criterion.
