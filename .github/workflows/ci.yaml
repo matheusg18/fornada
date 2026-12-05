@@ -1,0 +1,237 @@
+# Continuous integration (openspec/changes/add-ci-eval-gate).
+#   check: every app's `task check` (lint, format, types, tests). Required on `main`
+#          through a branch ruleset set in the GitHub UI.
+#   evals: the golden suite (apps/evals), on pull requests that may change the agent and
+#          on manual dispatch. Informative: a failing gate leaves the job green; only a
+#          suite that breaks before writing its summary turns it red.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Same image and tag as `postgres-test` in .devcontainer/compose.yaml; the
+      # "Versions match the dev container" step fails when they drift apart.
+      postgres:
+        image: docker.io/postgres:18.6-trixie
+        env:
+          # Throwaway credentials: the service lives only for this job, on the runner's loopback.
+          POSTGRES_USER: fornada_test
+          POSTGRES_PASSWORD: fornada_test
+          POSTGRES_DB: fornada_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fornada_test -d fornada_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URI: postgresql://fornada_test:fornada_test@localhost:5432/fornada_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Versions match the dev container
+        run: |
+          # Dependabot bumps the compose and Dockerfile tags but does not read this file.
+          status=0
+          want_pg=$(awk '/^  postgres-test:/ {f=1; next} f && /^    image:/ {print $2; exit}' .devcontainer/compose.yaml)
+          for have in $(grep -oP '^\s+image:\s*\K\S+' .github/workflows/ci.yaml | sort -u); do
+            if [ "$have" != "$want_pg" ]; then
+              echo "::error file=.github/workflows/ci.yaml::Postgres image $have differs from postgres-test in .devcontainer/compose.yaml ($want_pg)"
+              status=1
+            fi
+          done
+          want_uv=$(grep -oP '^FROM ghcr\.io/astral-sh/uv:\K\S+' .devcontainer/Dockerfile)
+          for have in $(grep -oP '^\s+version:\s*"\K[^"]+' .github/workflows/ci.yaml | sort -u); do
+            if [ "$have" != "$want_uv" ]; then
+              echo "::error file=.github/workflows/ci.yaml::uv $have differs from .devcontainer/Dockerfile ($want_uv)"
+              status=1
+            fi
+          done
+          [ -n "$want_pg" ] && [ -n "$want_uv" ] || { echo "::error::could not read the dev container's versions"; status=1; }
+          exit $status
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Install the workspace
+        run: uv sync --locked
+
+      - name: Test database is reachable
+        # The integration tests skip without TEST_DATABASE_URI; in CI a skip for that
+        # reason must not happen, so fail here instead.
+        run: |
+          if [ -z "${TEST_DATABASE_URI:-}" ]; then
+            echo "::error::TEST_DATABASE_URI is empty"
+            exit 1
+          fi
+          uv run --no-sync python -c 'import os, psycopg; psycopg.connect(os.environ["TEST_DATABASE_URI"], connect_timeout=10).close()'
+
+      - name: Check every app
+        run: |
+          failed=()
+          for app in apps/*/; do
+            app=${app%/}
+            echo "::group::$app"
+            if uv run --no-sync --directory "$app" task check; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::$app: task check failed"
+              failed+=("$app")
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Failed: ${failed[*]}"
+            exit 1
+          fi
+
+  evals:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # Same as the check job's service.
+      postgres:
+        image: docker.io/postgres:18.6-trixie
+        env:
+          POSTGRES_USER: fornada_test
+          POSTGRES_PASSWORD: fornada_test
+          POSTGRES_DB: fornada_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fornada_test -d fornada_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URI: postgresql://fornada_test:fornada_test@localhost:5432/fornada_test
+      RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, so the filter below can find the merge base with the PR's base.
+          fetch-depth: 0
+
+      - name: Changes the suite depends on
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The agent and its prompt and tools, the suite, schema and seed, dependencies, this file.
+          paths='^(apps/api/src/|apps/evals/|\.devcontainer/db/|pyproject\.toml$|uv\.lock$|apps/api/pyproject\.toml$|\.python-version$|\.github/workflows/ci\.yaml$)'
+          changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          if grep -E "$paths" <<<"$changed"; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Model key available
+        id: key
+        env:
+          # true or false, never the value.
+          HAS_KEY: ${{ secrets.LLM__DEEPSEEK__API_KEY != '' }}
+        run: echo "available=$HAS_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Skip, no relevant change
+        if: steps.filter.outputs.match != 'true'
+        run: |
+          echo "Evals skipped: no path the suite depends on changed in this pull request." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Skip, no model key
+        if: steps.filter.outputs.match == 'true' && steps.key.outputs.available != 'true'
+        run: |
+          echo "Evals skipped: the model key is not available to this run (pull requests from forks and Dependabot get no Actions secrets)." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.filter.outputs.match == 'true' && steps.key.outputs.available == 'true'
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Install the workspace
+        if: steps.filter.outputs.match == 'true' && steps.key.outputs.available == 'true'
+        run: uv sync --locked
+
+      - name: Run the golden suite
+        id: suite
+        if: steps.filter.outputs.match == 'true' && steps.key.outputs.available == 'true'
+        env:
+          # The key reaches this step only.
+          LLM__PROVIDER: deepseek
+          LLM__DEEPSEEK__API_KEY: ${{ secrets.LLM__DEEPSEEK__API_KEY }}
+          # Required by Settings; the suite keeps its data in its own eval_* schemas.
+          DB__URL: ${{ env.TEST_DATABASE_URI }}
+          TELEMETRY__ENABLED: "false"
+        run: |
+          # The gate's verdict is read from summary.json in the next step, not from the exit status.
+          set +e
+          uv run --no-sync --directory apps/evals task evals --run-id "$RUN_ID"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Report
+        if: ${{ !cancelled() && steps.suite.outcome == 'success' }}
+        env:
+          SUITE_STATUS: ${{ steps.suite.outputs.status }}
+        run: |
+          dir="apps/evals/reports/$RUN_ID"
+          if [ ! -f "$dir/summary.json" ]; then
+            echo "::error::The suite stopped before writing $dir/summary.json (exit status $SUITE_STATUS)"
+            {
+              echo "## Evals broke before reporting"
+              echo "The suite exited with status $SUITE_STATUS and wrote no summary. See the job log."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          headline=$(jq -r '"Gate: \(if .gate.passed then "PASS" else "FAIL" end) (informative) - critical \(.critical.passed)/\(.critical.cases) - non-critical \(.noncritical.rate * 100 | round)%"' "$dir/summary.json")
+          echo "$headline"
+          {
+            echo "## $headline"
+            echo "_The eval gate does not block merges yet (see apps/evals/README.md)._"
+            echo
+            # GitHub caps a step summary at 1 MiB.
+            if [ "$(stat -c %s "$dir/report.md")" -lt 1000000 ]; then
+              cat "$dir/report.md"
+            else
+              echo "The report is over GitHub's 1 MiB summary limit: download the \`evals-$RUN_ID\` artifact."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.suite.outcome == 'success' }}
+        with:
+          name: evals-${{ env.RUN_ID }}
+          path: apps/evals/reports/${{ env.RUN_ID }}/
+          if-no-files-found: warn

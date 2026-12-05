@@ -31,3 +31,12 @@ updates:
     groups:
       devcontainer-features:
         patterns: ["*"]
+
+  # Actions in .github/workflows, pinned by commit SHA with the version in a comment
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
