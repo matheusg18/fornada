@@ -1,7 +1,7 @@
 # Versions are pinned exactly; Dependabot (.github/dependabot.yml) opens PRs to bump them.
-FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
-FROM mcr.microsoft.com/devcontainers/base:2.2.6-trixie
+FROM mcr.microsoft.com/devcontainers/base:2.2.7-trixie
 
 ARG TZ=America/Sao_Paulo
 ENV TZ=${TZ}
