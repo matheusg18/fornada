@@ -171,7 +171,7 @@ services:
 
   clickhouse:
     # Langfuse v4 requires ClickHouse >= 25.12.
-    image: docker.io/clickhouse/clickhouse-server:26.11.8.18
+    image: docker.io/clickhouse/clickhouse-server:26.11.11.13
     restart: unless-stopped
     user: "101:101"
     environment:
@@ -190,7 +190,7 @@ services:
 
   valkey:
     # Redis-compatible; Langfuse supports Valkey >= 8.
-    image: docker.io/valkey/valkey:9.2.0-alpine
+    image: docker.io/valkey/valkey:9.2.1-alpine
     restart: unless-stopped
     # Queue jobs must never be evicted.
     command: valkey-server --requirepass ${VALKEY_PASSWORD:?} --maxmemory-policy noeviction
@@ -204,7 +204,7 @@ services:
 
   minio:
     # Chainguard's free tier only publishes `latest`, so it is pinned by digest.
-    image: cgr.dev/chainguard/minio:latest@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589
+    image: cgr.dev/chainguard/minio:latest@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c
     restart: unless-stopped
     entrypoint: sh
     # Create the `langfuse` bucket before starting the server.
@@ -228,7 +228,7 @@ services:
     # OTLP on edot-collector:4317 (gRPC) and :4318 (HTTP), internal metrics on
     # :8888, all reachable from `dev` by service name. No port is published to
     # the host.
-    image: docker.elastic.co/elastic-agent/elastic-otel-collector:9.5.7
+    image: docker.elastic.co/elastic-agent/elastic-otel-collector:9.6.0
     restart: unless-stopped
     command: ["--config", "/etc/otelcol/config.yaml"]
     # The Elasticsearch exporter logs in as `otel_collector`, which
@@ -255,7 +255,7 @@ services:
     # (answers 401 without credentials). No port is published to the host; use
     # Kibana's Dev Tools. Setting security explicitly turns off the image's
     # auto-configuration (generated certificates, enrollment tokens).
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     restart: unless-stopped
     environment:
       discovery.type: single-node
@@ -298,7 +298,7 @@ services:
     # Every call is a PUT/POST of the full state, so it runs on every start and
     # also repairs a volume whose passwords came from older secrets. Uses the
     # Elasticsearch image for its curl.
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     restart: "no"
     depends_on:
       elasticsearch:
@@ -321,7 +321,7 @@ services:
     # Connects as `kibana_system` (Kibana refuses the `elastic` superuser).
     # Log in at http://localhost:5601 as `elastic`. The first start takes 1-2
     # minutes; `dev` does not wait for it.
-    image: docker.elastic.co/kibana/kibana:9.5.7
+    image: docker.elastic.co/kibana/kibana:9.6.0
     restart: unless-stopped
     depends_on:
       elasticsearch-setup:
@@ -361,7 +361,7 @@ services:
     # Nothing depends on it: `dev` never waits for Kibana, and a failed import
     # only shows in this service's logs (`docker compose logs kibana-setup`).
     # Uses the Elasticsearch image for its curl, like elasticsearch-setup.
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     restart: "no"
     depends_on:
       kibana:
