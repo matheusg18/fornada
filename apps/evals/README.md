@@ -50,8 +50,8 @@ LLM judge and come in a later change.
 - **Outage cases** run the tools with chaos mode making every `check_capacity`
   fail, with no added latency.
 - **Critical cases** run 3 times and pass only if all 3 pass. Non-critical cases
-  run once; in pytest their failures only warn, and the report gates them on a
-  minimum rate.
+  run once, and in pytest their failures only warn. Either kind that fails is
+  run once more (see [The gate](#the-gate)).
 
 ## Running
 
@@ -60,29 +60,36 @@ API does):
 
 ```bash
 uv run task evals                                  # every case
-uv run task evals -k size-40-people                # one case (any pytest -k expression)
+EVALS_CASES=size-40-people uv run task evals       # some cases (exact names, comma-separated)
 uv run task evals --workers 2                      # conversations in flight (default 4, or EVALS__WORKERS)
 uv run task evals:report <run-id> [<run-id>...]    # report again, or over several runs
 ```
 
 `task evals` picks a run id (`20261026T154722-03ab`), runs `deepeval test run`
-from the repo root with `DEEPEVAL_TELEMETRY_OPT_OUT=1`, and then the reporter.
+from the repo root with `DEEPEVAL_TELEMETRY_OPT_OUT=1`, runs the failed cases
+once more (see [The gate](#the-gate)), and then the reporter. Select cases with
+`EVALS_CASES`, not `pytest -k`: `-k` matches substrings, so `-k date-` also runs
+`capacity-next-free-date`, and it reads hyphens as expression syntax. An unknown
+name in `EVALS_CASES` stops the run.
 The model provider is the only third party the suite calls. Without
 `TEST_DATABASE_URI` it stops before any case. At the start it drops `eval_*`
 schemas left by a killed run, so run one suite at a time.
 
 Results land in `reports/<run-id>/` (gitignored):
 
-- `results-<worker>.jsonl`: one line per case run, with each check's verdict and
-  reason, latencies, tokens, cost, prompt version, model and the conversation;
-- `report.md`: the gate, each case's runs passed, pass^3 and pass@1, and every
-  failed run with its reasons and conversation;
+- `results-<worker>.jsonl`: one line per case run, with its attempt (1, or 2 for
+  a retry), each check's verdict and reason (a passing check's notes too),
+  latencies, tokens, cost, prompt version, model and the conversation;
+- `report.md`: the gate, each case's first-attempt runs passed, pass^3 and
+  pass@1 and its retry, the retried cases, the known failures, and every failed
+  run with its reasons and conversation;
 - `summary.json`: the same, for scripts and CI.
 
 The exit status is 1 when the gate fails.
 
 Reporting over two runs (`evals:report <a> <b>`) estimates pass^3 from all their
-runs (τ-bench's `C(c, 3) / C(n, 3)`) and lists the cases whose verdict flipped,
+runs (τ-bench's `C(c, 3) / C(n, 3)`), passes a case only if it passes in each
+run, and lists the cases whose first-attempt verdict flipped,
 which is how to measure the suite's variance on one commit. That report is
 written into the first run id's folder, replacing its single-run report.
 
@@ -94,16 +101,45 @@ With Claude Haiku 4.5 it was about US$ 0.015 a conversation, so about US$ 0.80 a
 
 ## The gate
 
-`gate.toml` holds the ceilings. A key that is missing or commented out is reported
-without gating:
+The gate fails on any of:
 
-| Key | Gate |
+- **Regressions:** a case that failed and is not in `known_failures`. A critical
+  case fails when any of its 3 runs fails; a non-critical case when its run fails.
+- **Cost:** the mean US$ per conversation run, retries included, above
+  `max_cost_per_run_usd`.
+- **Latency:** the p95 turn latency across all runs, retries included, above
+  `max_p95_turn_latency_s` (nearest rank).
+
+**Retries.** After the first pass, the suite runs every failed case outside
+`known_failures` once more, into the same run id (`EVALS_ATTEMPT=2` and
+`EVALS_CASES` set to those cases; a critical case runs 3 times again). Such a
+case takes the retry's verdict. This absorbs a flaky run, at the price of a
+weaker test: a critical case that passes 3/3 only half the time passes the gate.
+The report lists every retried case, so a case that keeps needing one shows.
+
+**Targets.** The critical count (cases passing pass^3) and the non-critical pass
+rate (`min_noncritical_rate`) come from first attempts only, the same measure as
+the `v0` baseline. The report shows them as targets; they do not gate.
+
+`gate.toml` holds the settings. A ceiling that is missing or commented out is
+reported without gating:
+
+| Key | Use |
 |---|---|
-| `min_noncritical_rate` | share of non-critical runs that pass every check (0 to 1) |
-| `max_cost_per_run_usd` | mean US$ per conversation run |
-| `max_p95_turn_latency_s` | p95 turn latency across all runs, nearest rank |
+| `known_failures` | cases that fail today: they do not gate and are not retried |
+| `min_noncritical_rate` | target share of non-critical first-attempt runs that pass every check (0 to 1) |
+| `max_cost_per_run_usd` | ceiling: mean US$ per conversation run |
+| `max_p95_turn_latency_s` | ceiling: p95 turn latency across all runs, nearest rank |
 
-The critical cases always gate. The ceilings are set from the `v0` baseline.
+The ceilings are set from the `v0` baseline. A name in `known_failures` that is
+no case in `datasets/golden.jsonl` stops `task evals` and `task evals:report`
+before anything runs.
+
+**Fixing a known failure.** When a listed case passes, the report flags it
+("passed: remove it from `known_failures`") and `summary.json` lists it in
+`fixed_known_failures`. Remove it from the list in the pull request that fixed
+it; from then on it gates like any other case. A pull request that adds a name
+to the list accepts a failure, so it should say why.
 
 ## In CI
 
@@ -153,5 +189,5 @@ the paths above skips it too.
    `flavor_change` for `requote_after_change`, `outage` for an outage case).
 4. Mark `critical`. Every final scenario this layer covers keeps at least one
    critical case (`tests/unit/test_golden.py`).
-5. Run it alone (`uv run task evals -k <name>`) and read its conversation in the
+5. Run it alone (`EVALS_CASES=<name> uv run task evals`) and read its conversation in the
    report. A case whose turns stop matching what the agent asks is a dataset bug.

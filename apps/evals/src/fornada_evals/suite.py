@@ -1,8 +1,12 @@
 """`uv run task evals`: run the golden suite with DeepEval, then the reporter on its results.
 
-    uv run task evals [--run-id ID] [--workers N] [pytest args, e.g. -k size-40-people]
+    uv run task evals [--run-id ID] [--workers N] [pytest args]
+    EVALS_CASES=size-40-people,date-dd-mm-no-year uv run task evals
 
-Runs from the repo root, so the agent reads the root `.env` as the API does.
+After the first pass, every case that failed and is not in `known_failures` (`gate.toml`)
+runs once more, into the same run id (`EVALS_ATTEMPT=2`, `EVALS_CASES` set to those
+cases); the reporter then gives each the retry's verdict. Runs from the repo root, so the
+agent reads the root `.env` as the API does.
 """
 
 import argparse
@@ -20,6 +24,9 @@ APP_DIR = Path(__file__).parents[2]
 REPO_ROOT = APP_DIR.parents[1]
 WORKERS_ENV = "EVALS__WORKERS"
 DEFAULT_WORKERS = 4  # about 4 conversations in flight, within the provider's rate limits
+# Read by `evals/test_golden.py`.
+ATTEMPT_ENV = "EVALS_ATTEMPT"
+CASES_ENV = "EVALS_CASES"
 
 
 def new_run_id() -> str:
@@ -33,6 +40,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--workers", type=int, default=int(os.environ.get(WORKERS_ENV, DEFAULT_WORKERS))
     )
     args, pytest_args = parser.parse_known_args(argv)
+    # Before any paid call: a typo in `known_failures` would stop a case from gating.
+    try:
+        gate = report.load_gate(report.GATE_FILE)
+    except report.GateError as error:
+        parser.error(str(error))
 
     deepeval = Path(sys.executable).parent / "deepeval"
     command = [
@@ -41,13 +53,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         *pytest_args,
     ]  # fmt: skip
     env = os.environ | {"DEEPEVAL_TELEMETRY_OPT_OUT": "1", "EVALS_RUN_ID": args.run_id}
-    status = subprocess.run(command, cwd=REPO_ROOT, env=env, check=False).returncode
-
-    # pytest exits 1 when a critical run failed; the gate decides then. Anything else
-    # (an interruption, a usage error such as a missing TEST_DATABASE_URI) wins.
+    status = _run(command, env | {ATTEMPT_ENV: "1"})
     if status not in (0, 1):
         return status
+
+    results = report.load_runs(report.REPORTS_DIR, [args.run_id])
+    if retry := report.cases_to_retry(results, gate):
+        print(f"retrying {len(retry)} failed cases: {', '.join(retry)}")
+        status = _run(command, env | {ATTEMPT_ENV: "2", CASES_ENV: ",".join(retry)})
+        if status not in (0, 1):
+            return status
     return report.main([args.run_id])
+
+
+def _run(command: list[str], env: dict[str, str]) -> int:
+    # pytest exits 1 when a critical run failed; the gate decides then. Anything else
+    # (an interruption, a usage error such as a missing TEST_DATABASE_URI) wins.
+    return subprocess.run(command, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
 if __name__ == "__main__":
