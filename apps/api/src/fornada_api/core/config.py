@@ -136,9 +136,10 @@ class TelemetrySettings(BaseModel):
 
 
 class ChaosSettings(BaseModel):
-    # Fault injection for simulator runs (random tool latency, `check_capacity`
-    # outages, a price rise after a conversation's first quote). Off by default;
-    # the other fields are validated even while it is off.
+    # Fault injection for simulator runs (random tool latency, capacity outages
+    # in `check_capacity` and `create_order`, a price rise after a conversation's
+    # first quote). Off by default; the other fields are validated even while it
+    # is off.
     enabled: bool = False
     latency_min_ms: int = Field(default=200, ge=0)
     latency_max_ms: int = Field(default=2000, ge=0)

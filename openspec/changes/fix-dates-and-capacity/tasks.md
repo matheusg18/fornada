@@ -19,9 +19,9 @@
 
 ## 4. The capacity outage reaches `create_order`
 
-- [ ] 4.1 Write a failing test: with chaos at failure rate 1.0, `create_order` with valid arguments returns `internal error in create_order; try again later or escalate to a human`, creates no order, sets `fornada.chaos.fault = capacity_unavailable` on its span and logs the WARNING. At rate 0.0 the order is created. Verify it fails
-- [ ] 4.2 Pass `outage=True` for `create_order` in `tools.py` (design decision 4). Verify the tests from 4.1 pass and `uv run task check` in `apps/api` passes
-- [ ] 4.3 Update `AGENTS.md`, **Chaos mode**: `create_order` fails at the same rate as `check_capacity`, with its own draw. Verify by reading the paragraph against `tools.py`
+- [x] 4.1 Write a failing test: with chaos at failure rate 1.0, `create_order` with valid arguments returns `internal error in create_order; try again later or escalate to a human`, creates no order, sets `fornada.chaos.fault = capacity_unavailable` on its span and logs the WARNING. At rate 0.0 the order is created. Verify it fails
+- [x] 4.2 Pass `outage=True` for `create_order` in `tools.py` (design decision 4). Verify the tests from 4.1 pass and `uv run task check` in `apps/api` passes
+- [x] 4.3 Update `AGENTS.md`, **Chaos mode**: `create_order` fails at the same rate as `check_capacity`, with its own draw. Verify by reading the paragraph against `tools.py`
 
 ## 5. Order checks judge created orders
 

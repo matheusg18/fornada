@@ -262,6 +262,9 @@ def build_tools(
                 reference_photo_description=reference_photo_description,
                 notes=notes,
             ),
+            # It reads capacity from the same source as `check_capacity`, so a
+            # capacity outage fails it too, with its own draw.
+            outage=True,
             conversation_id=thread_id_of(runtime),
         )
 
