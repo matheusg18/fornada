@@ -38,7 +38,7 @@ from fornada_api.dependencies import get_attendant
 from fornada_api.infrastructure.checkpointer import Checkpointer
 from fornada_api.infrastructure.engine import get_engine, get_sessionmaker
 from fornada_api.main import app
-from tests.unit.agents.fakes import ScriptedChatModel
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel
 from tests.unit.agents.test_agent_metrics import Collected, attrs
 
 # Not `from fornada_api import main`: the package also defines a `main()`
@@ -209,7 +209,7 @@ TRACEPARENT = f"00-{TRACE_ID:032x}-{PARENT_SPAN_ID:016x}-01"
 def scripted_attendant() -> GraphAttendant:
     """A real graph on a scripted model, so the turn emits its agent spans."""
     model = ScriptedChatModel(answers=[AIMessage("Olá!")])
-    graph = build_graph(model, [], load_system_prompt("Prompt de teste"))
+    graph = build_graph(model, [], load_system_prompt("Prompt de teste"), clock=CLOCK)
     return GraphAttendant(graph.compile(checkpointer=InMemorySaver()))
 
 
@@ -309,7 +309,7 @@ def anthropic_attendant() -> GraphAttendant:
     model = ChatAnthropic(
         model_name="claude-haiku-4-5", api_key=SecretStr("sk-ant-test"), timeout=None, stop=None
     )
-    graph = build_graph(model, [], load_system_prompt("Prompt de teste"))
+    graph = build_graph(model, [], load_system_prompt("Prompt de teste"), clock=CLOCK)
     return GraphAttendant(graph.compile(checkpointer=InMemorySaver()))
 
 

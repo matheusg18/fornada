@@ -33,7 +33,7 @@ from fornada_api.infrastructure.engine import get_sessionmaker
 from fornada_api.models import Fulfillment
 from fornada_api.services.capacity import CapacityReport, CapacityService
 from fornada_api.services.catalog import CatalogService
-from fornada_api.services.clock import Clock, SystemClock
+from fornada_api.services.clock import Clock
 from fornada_api.services.coupons import CouponService
 from fornada_api.services.errors import DomainError
 from fornada_api.services.messaging import MessagingService
@@ -327,12 +327,13 @@ def build_tools(
     return tools
 
 
-def default_tools() -> list[BaseTool]:
-    """The tools wired to the app's database and settings."""
+def default_tools(clock: Clock) -> list[BaseTool]:
+    """The tools wired to the app's database and settings. `clock` is the one
+    the graph gets too, so the model and the tools agree on today."""
     settings = get_settings()
     return build_tools(
         get_sessionmaker(),
-        clock=SystemClock(settings.app.timezone),
+        clock=clock,
         daily_capacity_kg=settings.app.daily_capacity_kg,
         chaos=chaos_from(settings.chaos),
     )

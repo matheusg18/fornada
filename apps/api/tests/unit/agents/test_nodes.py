@@ -5,6 +5,7 @@ from langchain_core.tools import tool
 
 from fornada_api.agents.attendant.nodes import make_call_model
 from fornada_api.agents.attendant.prompt import load_system_prompt
+from fornada_api.agents.attendant.state import AttendantState
 from tests.unit.agents.fakes import ScriptedChatModel
 
 pytestmark = pytest.mark.anyio
@@ -21,14 +22,19 @@ def search_catalog() -> str:
 async def run_node(model: ScriptedChatModel):
     node = make_call_model(model, [search_catalog], PROMPT)
     config: RunnableConfig = {"configurable": {"thread_id": "t1"}}
-    return await node({"messages": [HumanMessage("oi")], "prompt_version": ""}, config)
+    state: AttendantState = {
+        "messages": [HumanMessage("oi")],
+        "prompt_version": "",
+        "today": "2026-03-09",
+    }
+    return await node(state, config)
 
 
-async def test_model_sees_the_system_prompt_first() -> None:
+async def test_model_sees_the_system_prompt_and_the_date_first() -> None:
     model = ScriptedChatModel(answers=[AIMessage("olá")])
     await run_node(model)
     first, second = model.calls[0]
-    assert first == SystemMessage("Você é a atendente.")
+    assert first == SystemMessage("Você é a atendente.\n\nHoje é segunda-feira, 09/03/2026.")
     assert second.content == "oi"
 
 

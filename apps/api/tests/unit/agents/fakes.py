@@ -1,5 +1,6 @@
 """A scripted chat model for graph tests: no network, answers from a queue."""
 
+import datetime as dt
 from collections.abc import Sequence
 from typing import Any
 
@@ -10,6 +11,11 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 from pydantic import Field
+
+from fornada_api.services.clock import FixedClock
+
+# The graph's clock in tests that do not look at the date: the seed's Monday.
+CLOCK = FixedClock(dt.date(2026, 3, 9))
 
 
 class ScriptedChatModel(BaseChatModel):

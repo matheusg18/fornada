@@ -11,7 +11,7 @@ from langgraph.prebuilt import ToolRuntime
 from fornada_api.agents.attendant.attendant import FALLBACK_REPLY, GraphAttendant
 from fornada_api.agents.attendant.graph import build_graph
 from fornada_api.agents.attendant.prompt import load_system_prompt
-from tests.unit.agents.fakes import ScriptedChatModel, tool_call
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel, tool_call
 
 pytestmark = pytest.mark.anyio
 
@@ -26,7 +26,7 @@ async def search_catalog(runtime: ToolRuntime) -> str:
 
 
 def attendant(model: ScriptedChatModel) -> GraphAttendant:
-    graph = build_graph(model, [search_catalog], load_system_prompt("Prompt"))
+    graph = build_graph(model, [search_catalog], load_system_prompt("Prompt"), clock=CLOCK)
     return GraphAttendant(graph.compile(checkpointer=InMemorySaver()))
 
 
@@ -75,7 +75,10 @@ async def test_before_turn_runs_before_each_turn() -> None:
         calls.append("setup")
 
     graph = build_graph(
-        ScriptedChatModel(answers=[AIMessage("oi")]), [search_catalog], load_system_prompt("P")
+        ScriptedChatModel(answers=[AIMessage("oi")]),
+        [search_catalog],
+        load_system_prompt("P"),
+        clock=CLOCK,
     )
     agent = GraphAttendant(graph.compile(checkpointer=InMemorySaver()), before_turn)
     await agent.reply(uuid.uuid4(), "a")

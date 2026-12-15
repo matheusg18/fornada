@@ -62,9 +62,10 @@ def output_messages(answer: AIMessage) -> str:
     return to_json([message])
 
 
-def system_instructions(text: str) -> str:
-    """`gen_ai.system_instructions`: the system prompt as one text part."""
-    return to_json([{"type": "text", "content": text}])
+def system_instructions(*texts: str) -> str:
+    """`gen_ai.system_instructions`: one text part per piece of the system
+    message (the prompt, then the date line)."""
+    return to_json([{"type": "text", "content": t} for t in texts])
 
 
 def text_messages(role: str, texts: Sequence[str]) -> str:
