@@ -1,8 +1,10 @@
 """Order rules: create, look up, cancel under the refund policy, apply a coupon.
 
-v0 is naive on purpose (see the `agent-tools` spec): creation checks neither
-capacity, lead time, past dates nor confirmation, and repeated calls create
-repeated orders. Look-ups trust the phone they are given.
+Creation refuses a past date, a date inside the product's lead time and a day
+without room for the cake, checking capacity under a per-day lock. The other
+`v0` gaps stay on purpose (see the `agent-tools` spec): it does not check that
+the customer confirmed, repeated calls create repeated orders, and look-ups
+trust the phone they are given.
 """
 
 import datetime as dt
@@ -11,11 +13,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from fornada_api.models import Customer, Fulfillment, Order, OrderStatus
+from fornada_api.services.capacity import CapacityService, earliest_delivery_date
 from fornada_api.services.clock import Clock
 from fornada_api.services.coupons import CouponService
 from fornada_api.services.errors import (
     AddressRequired,
+    CapacityExceeded,
     CouponNotApplicable,
+    DeliveryDateInPast,
+    LeadTimeNotMet,
     OrderNotCancellable,
     OrderNotFound,
 )
@@ -128,12 +134,14 @@ class OrderService:
         orders: OrderRepository,
         quotes: QuoteService,
         coupons: CouponService,
+        capacity: CapacityService,
         clock: Clock,
     ) -> None:
         self.customers = customers
         self.orders = orders
         self.quotes = quotes
         self.coupons = coupons
+        self.capacity = capacity
         self.clock = clock
 
     async def create_order(
@@ -150,13 +158,15 @@ class OrderService:
         reference_photo_description: str | None = None,
         notes: str | None = None,
     ) -> CreatedOrder:
-        customer = await self._customer(customer_name, normalize_phone(phone))
+        phone = normalize_phone(phone)
         priced = await self.quotes.price(product_slug, weight_kg, fulfillment, neighborhood)
         delivery = fulfillment == Fulfillment.DELIVERY
         if delivery and not (address and address.strip()):
             raise AddressRequired("delivery needs the customer's street address")
-
         quote = priced.quote
+        await self._check_date(delivery_date, quote.weight_kg, is_custom=priced.product.is_custom)
+
+        customer = await self._customer(customer_name, phone)
         order = await self.orders.add(
             Order(
                 customer_id=customer.id,
@@ -191,6 +201,26 @@ class OrderService:
             quote=quote,
             payment_link=payment_link,
         )
+
+    async def _check_date(self, day: dt.date, weight_kg: Decimal, *, is_custom: bool) -> None:
+        """Past date, then lead time, then room for the cake: the cheapest checks
+        first, and a past date reads as past, not as too early. The capacity is
+        read under the day's lock, held until the order is saved."""
+        today = self.clock.today()
+        if day < today:
+            raise DeliveryDateInPast(f"delivery date {day} is before today, {today}")
+        earliest = earliest_delivery_date(today, is_custom=is_custom)
+        if day < earliest:
+            raise LeadTimeNotMet(
+                f"delivery date {day} is inside the minimum lead time; "
+                f"the earliest delivery date for this product is {earliest}"
+            )
+        await self.capacity.lock(day)
+        report = await self.capacity.check(day)
+        if report.free_kg < weight_kg:
+            raise CapacityExceeded(
+                f"{day} has {report.free_kg} kg free; the order needs {weight_kg} kg"
+            )
 
     async def get_order(self, order_id: int, phone: str) -> OrderDetails:
         return _details(await self._owned_order(order_id, phone))

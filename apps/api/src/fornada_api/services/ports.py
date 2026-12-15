@@ -48,6 +48,11 @@ class CatalogRepository(Protocol):
 class CapacityRepository(Protocol):
     async def get_override(self, day: dt.date) -> CapacityOverride | None: ...
 
+    async def lock_day(self, day: dt.date) -> None:
+        """Hold the day's capacity until the transaction ends, so orders for
+        the same day are checked and saved one at a time."""
+        ...
+
     async def used_kg(self, day: dt.date) -> Decimal:
         """Total weight of the day's orders that are not cancelled."""
         ...

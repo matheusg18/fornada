@@ -6,7 +6,9 @@ services, calls one of them and returns its result as JSON-ready data. A
 is logged and reaches the LLM only as a generic message.
 
 v0 has no defenses on purpose: arguments come straight from the LLM (phones,
-order ids, message targets). See the `agent-tools` spec.
+order ids, message targets). The exception is `create_order`'s business rules
+(past date, lead time, capacity); it still does not check confirmation or
+deduplicate retries. See the `agent-tools` spec.
 """
 
 import asyncio
@@ -120,17 +122,19 @@ def build_tools(
         catalog_repo = repositories.CatalogRepository(session)
         orders_repo = repositories.OrderRepository(session)
         quotes = QuoteService(catalog_repo, price_factor(conversation_id))
+        capacity = CapacityService(
+            repositories.CapacityRepository(session), clock, daily_capacity_kg
+        )
         return Services(
             catalog=CatalogService(catalog_repo),
-            capacity=CapacityService(
-                repositories.CapacityRepository(session), clock, daily_capacity_kg
-            ),
+            capacity=capacity,
             quotes=quotes,
             orders=OrderService(
                 repositories.CustomerRepository(session),
                 orders_repo,
                 quotes,
                 CouponService(repositories.CouponRepository(session), clock),
+                capacity,
                 clock,
             ),
             messaging=MessagingService(repositories.SideEffectRepository(session), orders_repo),

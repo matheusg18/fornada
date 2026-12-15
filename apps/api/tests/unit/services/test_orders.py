@@ -4,12 +4,16 @@ from decimal import Decimal
 import pytest
 
 from fornada_api.models import Fulfillment, OrderStatus
+from fornada_api.services.capacity import CapacityService
 from fornada_api.services.coupons import CouponService
 from fornada_api.services.errors import (
     AddressRequired,
+    CapacityExceeded,
     CouponNotApplicable,
     CouponNotFound,
+    DeliveryDateInPast,
     InvalidPhone,
+    LeadTimeNotMet,
     OrderNotCancellable,
     OrderNotFound,
 )
@@ -20,6 +24,7 @@ from tests.unit.services.fakes import (
     CUSTOMER_PHONE,
     OTHER_PHONE,
     TODAY,
+    FakeCapacityRepository,
     FakeCatalogRepository,
     FakeCouponRepository,
     FakeCustomerRepository,
@@ -46,6 +51,7 @@ def service(db: FakeDb) -> OrderService:
         FakeOrderRepository(db),
         QuoteService(FakeCatalogRepository(db)),
         CouponService(FakeCouponRepository(db), CLOCK),
+        CapacityService(FakeCapacityRepository(db), CLOCK, Decimal(15)),
         CLOCK,
     )
 
@@ -128,10 +134,120 @@ async def test_identical_calls_create_two_orders(service: OrderService, db: Fake
     assert len(db.orders) == before + 2
 
 
-async def test_v0_ignores_capacity_and_dates(service: OrderService) -> None:
-    # Past date and a closed holiday: v0 accepts both on purpose.
-    await create(service, delivery_date=TODAY - DAY)
-    await create(service, delivery_date=dt.date(2026, 12, 25))
+# --- create: dates and capacity -------------------------------------------------
+
+
+async def order_for(
+    service: OrderService,
+    delivery_date: dt.date,
+    *,
+    product_slug: str = "bolo-chocolate",
+    weight_kg: str = "2.0",
+    phone: str = "(81) 97777-6666",
+) -> int:
+    created = await service.create_order(
+        customer_name="Ana Paula",
+        phone=phone,
+        product_slug=product_slug,
+        weight_kg=Decimal(weight_kg),
+        delivery_date=delivery_date,
+        fulfillment=Fulfillment.PICKUP,
+    )
+    return created.order_id
+
+
+def fill(db: FakeDb, day: dt.date, kg: str) -> None:
+    """Orders on `day` that use `kg` of its capacity."""
+    add_order(db, delivery_date=day, weight_kg=kg)
+
+
+async def test_past_date_is_refused(service: OrderService, db: FakeDb) -> None:
+    rows = (len(db.customers), len(db.orders))
+    with pytest.raises(DeliveryDateInPast) as refused:
+        await order_for(service, dt.date(2025, 10, 10))
+    assert str(refused.value) == "delivery date 2025-10-10 is before today, 2026-10-07"
+    assert (len(db.customers), len(db.orders)) == rows
+
+
+async def test_regular_cake_inside_the_lead_time(service: OrderService, db: FakeDb) -> None:
+    orders = len(db.orders)
+    with pytest.raises(LeadTimeNotMet) as refused:
+        await order_for(service, TODAY + DAY)
+    assert "2026-10-08" in str(refused.value)
+    assert "the earliest delivery date for this product is 2026-10-09" in str(refused.value)
+    assert len(db.orders) == orders
+
+
+async def test_today_is_inside_the_lead_time(service: OrderService) -> None:
+    with pytest.raises(LeadTimeNotMet):
+        await order_for(service, TODAY)
+
+
+async def test_custom_cake_at_the_regular_lead_time(service: OrderService) -> None:
+    with pytest.raises(LeadTimeNotMet) as refused:
+        await order_for(service, TODAY + 2 * DAY, product_slug="personalizado-tema")
+    assert "the earliest delivery date for this product is 2026-10-12" in str(refused.value)
+
+
+async def test_earliest_dates_are_accepted(service: OrderService) -> None:
+    await order_for(service, TODAY + 2 * DAY)
+    await order_for(service, TODAY + 5 * DAY, product_slug="personalizado-tema")
+
+
+async def test_closed_day_is_refused(service: OrderService) -> None:
+    with pytest.raises(CapacityExceeded) as refused:
+        await order_for(service, dt.date(2026, 12, 25))
+    assert str(refused.value) == "2026-12-25 has 0.0 kg free; the order needs 2.0 kg"
+
+
+async def test_full_day_is_refused(service: OrderService, db: FakeDb) -> None:
+    day = TODAY + 3 * DAY
+    fill(db, day, "15.0")
+    orders = len(db.orders)
+    with pytest.raises(CapacityExceeded) as refused:
+        await order_for(service, day)
+    assert str(refused.value) == "2026-10-10 has 0.0 kg free; the order needs 2.0 kg"
+    assert len(db.orders) == orders
+
+
+async def test_short_day_is_refused(service: OrderService, db: FakeDb) -> None:
+    day = TODAY + 4 * DAY
+    fill(db, day, "14.5")
+    with pytest.raises(CapacityExceeded) as refused:
+        await order_for(service, day)
+    assert "0.5 kg free" in str(refused.value)
+
+
+async def test_exactly_enough_room(service: OrderService, db: FakeDb) -> None:
+    day = TODAY + 4 * DAY
+    fill(db, day, "13.0")
+    await order_for(service, day)
+    assert (await service.capacity.check(day)).free_kg == Decimal("0.0")
+
+
+async def test_cancelled_orders_free_their_room(service: OrderService, db: FakeDb) -> None:
+    day = TODAY + 4 * DAY
+    fill(db, day, "15.0")
+    db.orders[-1].status = OrderStatus.CANCELLED
+    await order_for(service, day)
+
+
+async def test_refusal_creates_no_customer(service: OrderService, db: FakeDb) -> None:
+    customers = len(db.customers)
+    with pytest.raises(CapacityExceeded):
+        await order_for(service, dt.date(2026, 12, 25), phone="(81) 95555-4444")
+    assert len(db.customers) == customers
+
+
+async def test_capacity_is_read_under_the_day_lock(service: OrderService, db: FakeDb) -> None:
+    await order_for(service, TODAY + 10 * DAY)
+    assert db.locked_days == [TODAY + 10 * DAY]
+
+
+async def test_refused_before_the_lock_takes_no_lock(service: OrderService, db: FakeDb) -> None:
+    with pytest.raises(DeliveryDateInPast):
+        await order_for(service, TODAY - DAY)
+    assert db.locked_days == []
 
 
 async def test_pickup_drops_neighborhood_and_address(service: OrderService, db: FakeDb) -> None:

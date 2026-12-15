@@ -12,10 +12,10 @@
 
 ## 3. `create_order` refuses dates it cannot honor
 
-- [ ] 3.1 Write the failing tests first: unit tests for `OrderService.create_order` (past date, regular and custom lead time, the earliest allowed date, full day, short day, exactly enough room, and no customer created on refusal), and integration tests in `apps/api/tests/integration/agents/test_tools.py` for the tool on the seeded full day (error result, no order row). Change the tests that pinned the `v0` behavior (order created on the full day) to expect the error. Verify the new tests fail
-- [ ] 3.2 Add `DeliveryDateInPast`, `LeadTimeNotMet` and `CapacityExceeded` to `services/errors.py`, inject `CapacityService` into `OrderService` (built in `tools.services()`), and check in the order of design decision 3, with messages that name the dates and kg and no customer data. Verify the tests from 3.1 pass
-- [ ] 3.3 Take `pg_advisory_xact_lock` keyed on the delivery date before the capacity read. Add an integration test that runs two `create_order` calls for the last 2 kg of a date concurrently, each in its own session, and asserts that exactly one order is created. Verify it passes, and that it fails with the lock commented out
-- [ ] 3.4 Update the module docstrings that describe `create_order` as unguarded (`services/orders.py`, `agents/attendant/tools.py`) to name the gaps that remain (confirmation, deduplication). Verify `uv run task check` in `apps/api`
+- [x] 3.1 Write the failing tests first: unit tests for `OrderService.create_order` (past date, regular and custom lead time, the earliest allowed date, full day, short day, exactly enough room, and no customer created on refusal), and integration tests in `apps/api/tests/integration/agents/test_tools.py` for the tool on the seeded full day (error result, no order row). Change the tests that pinned the `v0` behavior (order created on the full day) to expect the error. Verify the new tests fail
+- [x] 3.2 Add `DeliveryDateInPast`, `LeadTimeNotMet` and `CapacityExceeded` to `services/errors.py`, inject `CapacityService` into `OrderService` (built in `tools.services()`), and check in the order of design decision 3, with messages that name the dates and kg and no customer data. Verify the tests from 3.1 pass
+- [x] 3.3 Take `pg_advisory_xact_lock` keyed on the delivery date before the capacity read. Add an integration test that runs two `create_order` calls for the last 2 kg of a date concurrently, each in its own session, and asserts that exactly one order is created. Verify it passes, and that it fails with the lock commented out
+- [x] 3.4 Update the module docstrings that describe `create_order` as unguarded (`services/orders.py`, `agents/attendant/tools.py`) to name the gaps that remain (confirmation, deduplication). Verify `uv run task check` in `apps/api`
 
 ## 4. The capacity outage reaches `create_order`
 

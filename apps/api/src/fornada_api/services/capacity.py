@@ -39,6 +39,10 @@ class CapacityService:
         self.clock = clock
         self.default_capacity_kg = default_capacity_kg
 
+    async def lock(self, day: dt.date) -> None:
+        """Serialize capacity reads and writes for `day` until the transaction ends."""
+        await self.capacity.lock_day(day)
+
     async def check(self, day: dt.date) -> CapacityReport:
         override = await self.capacity.get_override(day)
         capacity = override.capacity_kg if override else self.default_capacity_kg
