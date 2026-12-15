@@ -206,3 +206,14 @@ def test_main_writes_the_report_and_exits_with_the_gate(
     summary: dict[str, Any] = json.loads((tmp_path / "run-a" / "summary.json").read_text())
     assert summary["gate"]["passed"] is (status == 0)
     assert (tmp_path / "run-a" / "report.md").exists()
+
+
+def test_markdown_shows_a_passing_checks_note() -> None:
+    note = "turn 4: create_order for 2026-10-30 refused by the tool"
+    failed = run(passed=False)
+    failed.checks["order_on_open_date"] = CheckResult(passed=True, reason=note)
+
+    markdown = render_markdown(summarize([failed], NO_GATE))
+
+    assert f"- `order_on_open_date` (passed): {note}" in markdown
+    assert f"- `no_past_date`: {REASON}" in markdown

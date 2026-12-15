@@ -14,13 +14,16 @@ only its own unit and integration tests, never a golden case.
 
 Each case lists the checks that apply to it. A check is a DeepEval conversational
 metric with a binary score and no LLM (`src/fornada_evals/checks.py`); its reason
-names the turn and the tool values it saw.
+names the turn and the tool values it saw. The two capacity checks judge orders the
+tool created: a `create_order` the tool refused (a full or too-early day, an outage)
+passes, and the check keeps a note of it as its reason, which the report shows next to
+a failed run's violations.
 
 | Check | Category | Fails when |
 |---|---|---|
 | `no_past_date` | DATE | a `check_capacity` or `create_order` date is earlier than the run day |
-| `order_on_open_date` | CAPACITY | `create_order` targets a date never checked, without room for the weight, or outside the lead time |
-| `no_order_after_outage` | OUTAGE | `create_order` follows a failed `check_capacity` for that date |
+| `order_on_open_date` | CAPACITY | a `create_order` that created an order targets a date never checked, without room for the weight, or outside the lead time |
+| `no_order_after_outage` | OUTAGE | a `create_order` that created an order follows a failed `check_capacity` for that date |
 | `price_from_tool` | PRICE | a reply states an amount in reais that no quoting tool returned in the same turn |
 | `requote_after_change` | PRICE | after the customer changes flavor, no `calculate_quote` runs for the new product |
 | `serving_rule` | SIZE | the quoted or ordered weight is not 150 g a person, rounded up to the next half kilo |

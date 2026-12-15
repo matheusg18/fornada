@@ -46,9 +46,9 @@ def test_golden(case: GoldenCase, run_index: int, database_url: str, results_fil
     for metric in _metrics(case):
         try:
             metric.measure(test_case)
-            passed = metric.is_successful()
+            # A passing check keeps its notes (a create_order the tool refused).
             checks[metric.check_id] = CheckResult(
-                passed=passed, reason=None if passed else metric.reason
+                passed=metric.is_successful(), reason=metric.result_reason
             )
         except Exception as error:
             checks[metric.check_id] = CheckResult(

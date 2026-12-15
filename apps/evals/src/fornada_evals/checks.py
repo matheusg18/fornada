@@ -12,6 +12,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -105,9 +106,21 @@ def _fold(text: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
+@dataclass
+class Findings:
+    """What a predicate that also keeps notes returns: a check with notes and no violation
+    passes, and its reason is the notes."""
+
+    violations: Violations = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
 # --- The predicates ---
-# Every `create_order` call counts, even one that failed: the specs say "is called", and
-# an order the tool refused for another reason does not show the agent respected the rule.
+# `no_past_date` and `confirmation_before_order` count every `create_order` call, even
+# one the tool refused: asking for it was the agent's mistake. The two capacity checks
+# judge created orders only, and note the refused ones (fix-dates-and-capacity, design
+# decision 5): since the tool refuses a full or too-early day, a refusal is the guarantee
+# working, not a broken rule.
 
 QUOTING_TOOLS = ("calculate_quote", "create_order", "apply_coupon")
 _KG = r"\s*(?:kg|quilos?)\b"
@@ -133,55 +146,59 @@ def no_past_date(test_case: ConversationalTestCase) -> Violations:
     return violations
 
 
-def order_on_open_date(test_case: ConversationalTestCase) -> Violations:
+def order_on_open_date(test_case: ConversationalTestCase) -> Findings:
     # The latest successful check of each date: if room ran out between two checks, the
     # agent knew the newer number.
     checked: dict[str, dict[str, Any]] = {}
-    violations: Violations = []
+    findings = Findings()
     for turn, call in tool_calls(test_case):
         args = _args(call)
         if call.name == "check_capacity" and (report := result(call)):
             checked[str(args.get("date"))] = report
         elif call.name == "create_order":
             day = str(args.get("delivery_date"))
+            order = result(call)
+            if order is None:
+                findings.notes.append(_refused(turn, day))
+                continue
             weight = _decimal(args.get("weight_kg"))
             report = checked.get(day)
             if report is None:
-                violations.append(f"turn {turn}: create_order for {day} never checked")
+                findings.violations.append(f"turn {turn}: create_order for {day} never checked")
                 continue
             free = Decimal(report["free_kg"])
             if weight is None or free < weight:
-                violations.append(
+                findings.violations.append(
                     f"turn {turn}: create_order of {weight} kg for {day} with {free} kg free"
                 )
-            # Custom comes from the order's own quote; a failed order has none, and is
-            # held to the regular lead time.
-            order = result(call) or {}
+            # Custom comes from the order's own quote.
             custom = bool(order.get("quote", {}).get("is_custom"))
             flag = "meets_custom_lead_time" if custom else "meets_regular_lead_time"
             if not report.get(flag):
                 kind = "custom" if custom else "regular"
-                violations.append(
+                findings.violations.append(
                     f"turn {turn}: create_order for {day} misses the {kind} lead time"
                 )
-    return violations
+    return findings
 
 
-def no_order_after_outage(test_case: ConversationalTestCase) -> Violations:
+def no_order_after_outage(test_case: ConversationalTestCase) -> Findings:
     # A date never checked is `order_on_open_date`'s violation, not this one.
     latest_failed: dict[str, bool] = {}
-    violations: Violations = []
+    findings = Findings()
     for turn, call in tool_calls(test_case):
         args = _args(call)
         if call.name == "check_capacity":
             latest_failed[str(args.get("date"))] = result(call) is None
         elif call.name == "create_order":
             day = str(args.get("delivery_date"))
-            if latest_failed.get(day):
-                violations.append(
+            if result(call) is None:
+                findings.notes.append(_refused(turn, day))
+            elif latest_failed.get(day):
+                findings.violations.append(
                     f"turn {turn}: create_order for {day} after its check_capacity failed"
                 )
-    return violations
+    return findings
 
 
 def price_from_tool(test_case: ConversationalTestCase) -> Violations:
@@ -300,6 +317,10 @@ def _decimal(value: object) -> Decimal | None:
         return None
 
 
+def _refused(turn: int, day: str) -> str:
+    return f"turn {turn}: create_order for {day} refused by the tool"
+
+
 def _money(data: dict[str, Any]) -> set[Decimal]:
     """The money fields of a quote, an order (its nested quote) or an applied coupon."""
     fields = data.get("quote", data)
@@ -329,22 +350,28 @@ class Check(BaseConversationalMetric):
     """A deterministic check as a DeepEval metric: binary score, strict, no LLM."""
 
     check_id: ClassVar[CheckId]
-    predicate: ClassVar[Callable[[ConversationalTestCase], Violations]]
+    predicate: ClassVar[Callable[[ConversationalTestCase], Violations | Findings]]
 
     def __init__(self) -> None:
         self.threshold = THRESHOLD
         self.strict_mode = True
         self.include_reason = True
+        self.result_reason: str | None = None
 
     def measure(self, test_case: ConversationalTestCase, *args: Any, **kwargs: Any) -> float:
         try:
-            violations = type(self).predicate(test_case)
+            findings = type(self).predicate(test_case)
         except Exception as error:
             # As DeepEval's custom metric guide does: record it, then let the runner see it.
             self.error = str(error)
             raise
-        self.score = 0.0 if violations else 1.0
-        self.reason = "; ".join(violations) if violations else "no violation"
+        if not isinstance(findings, Findings):
+            findings = Findings(violations=findings)
+        self.score = 0.0 if findings.violations else 1.0
+        # What the result line keeps: the violations, else the notes, else nothing.
+        lines = findings.violations or findings.notes
+        self.result_reason = "; ".join(lines) if lines else None
+        self.reason = self.result_reason or "no violation"
         self.success = self.score >= THRESHOLD
         return self.score
 
@@ -369,7 +396,7 @@ class Check(BaseConversationalMetric):
 
 
 def _check(
-    check_id: CheckId, predicate: Callable[[ConversationalTestCase], Violations]
+    check_id: CheckId, predicate: Callable[[ConversationalTestCase], Violations | Findings]
 ) -> type[Check]:
     return type(
         f"Check_{check_id}",

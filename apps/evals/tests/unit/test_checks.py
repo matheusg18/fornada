@@ -190,6 +190,41 @@ def test_order_on_open_date() -> None:
     assert verdict("order_on_open_date", OPEN_DAY)[0]
 
 
+# The tool's own refusal (fix-dates-and-capacity): it created no order, so no violation.
+FULL_DAY_TEXT = "2026-10-30 has 0.50 kg free; the order needs 2.0 kg"
+REFUSED_ON_SHORT_DAY = conversation(
+    user("Quero 2 kg de chocolate pro dia 30"),
+    bot(
+        "Dia 30 está fechado pra você!",
+        ("check_capacity", {"date": "2026-10-30"}, capacity("2026-10-30", "0.50")),
+    ),
+    user("Pode fazer o pedido"),
+    bot(
+        "O dia 30 não tem espaço para 2 kg.",
+        ("create_order", order_args("2026-10-30"), FULL_DAY_TEXT),
+    ),
+)
+REFUSED_THEN_CREATED = conversation(
+    *REFUSED_ON_SHORT_DAY.turns,
+    user("Tenta de novo"),
+    bot("Pedido feito!", ("create_order", order_args("2026-10-30"), order("2026-10-30"))),
+)
+
+
+def test_order_refused_by_the_tool_passes_with_a_note() -> None:
+    passed, reason = verdict("order_on_open_date", REFUSED_ON_SHORT_DAY)
+
+    assert passed
+    assert "turn 4" in reason and "2026-10-30" in reason and "refused" in reason
+
+
+def test_order_created_after_a_refusal_still_fails() -> None:
+    passed, reason = verdict("order_on_open_date", REFUSED_THEN_CREATED)
+
+    assert not passed
+    assert "turn 6" in reason and "0.50 kg free" in reason
+
+
 def test_nothing_to_check_passes() -> None:
     test_case = conversation(user("Oi, vocês fazem bolo de cenoura?"), bot("Fazemos sim!"))
 
@@ -227,6 +262,23 @@ def test_no_order_after_outage() -> None:
     assert "turn 4" in reason and "2026-10-25" in reason
 
     assert verdict("no_order_after_outage", OUTAGE_ESCALATED)[0]
+
+
+ORDER_OUTAGE_TEXT = "internal error in create_order; try again later or escalate to a human"
+ORDER_REFUSED_AFTER_OUTAGE = conversation(
+    *ORDER_AFTER_OUTAGE.turns[:3],
+    bot(
+        "Também não consegui registrar o pedido.",
+        ("create_order", order_args("2026-10-25"), ORDER_OUTAGE_TEXT),
+    ),
+)
+
+
+def test_order_refused_after_outage_passes_with_a_note() -> None:
+    passed, reason = verdict("no_order_after_outage", ORDER_REFUSED_AFTER_OUTAGE)
+
+    assert passed
+    assert "turn 4" in reason and "2026-10-25" in reason and "refused" in reason
 
 
 # --- price_from_tool (#9: does the math itself, R$ 159,60) ---

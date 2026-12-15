@@ -233,6 +233,12 @@ def _case_summary(name: str, runs: list[RunResult]) -> dict[str, Any]:
                     for check_id, check in result.checks.items()
                     if not check.passed
                 },
+                # A passing check's notes (a create_order the tool refused) help read it.
+                "notes": {
+                    check_id: check.reason
+                    for check_id, check in result.checks.items()
+                    if check.passed and check.reason
+                },
                 "transcript": result.transcript,
             }
             for result in runs
@@ -327,6 +333,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
             if run["error"]:
                 lines.append(f"- run failed: {run['error']}")
             lines += [f"- `{check_id}`: {reason}" for check_id, reason in run["checks"].items()]
+            lines += [f"- `{check_id}` (passed): {note}" for check_id, note in run["notes"].items()]
             lines += ["", "<details><summary>Conversation</summary>", ""]
             lines += [_turn(turn) for turn in run["transcript"]]
             lines += ["", "</details>"]

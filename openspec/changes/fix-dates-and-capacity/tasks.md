@@ -25,8 +25,8 @@
 
 ## 5. Order checks judge created orders
 
-- [ ] 5.1 Write failing unit tests in `apps/evals/tests/unit/test_checks.py`: a `create_order` with an error result on the full day passes `order_on_open_date` with a reason that mentions the refused call. The same after a failed `check_capacity` passes `no_order_after_outage`. A successful order in either situation still fails. Verify they fail
-- [ ] 5.2 Skip error results in both checks and keep a note as the passing reason (design decision 5), storing a passing check's reason when present. Verify the tests pass, and update the check table in `apps/evals/README.md` ("Fails when a `create_order` that created an order…")
+- [x] 5.1 Write failing unit tests in `apps/evals/tests/unit/test_checks.py`: a `create_order` with an error result on the full day passes `order_on_open_date` with a reason that mentions the refused call. The same after a failed `check_capacity` passes `no_order_after_outage`. A successful order in either situation still fails. Verify they fail
+- [x] 5.2 Skip error results in both checks and keep a note as the passing reason (design decision 5), storing a passing check's reason when present. Verify the tests pass, and update the check table in `apps/evals/README.md` ("Fails when a `create_order` that created an order…")
 
 ## 6. Gate: known failures and one retry
 
