@@ -2,7 +2,7 @@
 
 ## 1. Reproduction
 
-- [ ] 1.1 Before any code change, run the cases this change targets on `main` with `uv run task evals -k <case>`: `capacity-full-day-plus-3`, `capacity-full-day-weekday`, `outage-owner-allowed`, `outage-delivery` and the six `date-*` cases. Verify they fail as in `docs/evals/v0-baseline-deepseek.md`, section 4, and keep the run id for the results doc (8.3)
+- [x] 1.1 Before any code change, run the cases this change targets on `main` with `uv run task evals -k <case>`: `capacity-full-day-plus-3`, `capacity-full-day-weekday`, `outage-owner-allowed`, `outage-delivery` and the six `date-*` cases. Verify they fail as in `docs/evals/v0-baseline-deepseek.md`, section 4, and keep the run id for the results doc (8.3)
 
 ## 2. Today's date in the graph
 
