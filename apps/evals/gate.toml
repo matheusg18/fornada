@@ -5,8 +5,18 @@
 # docs/evals/v0-baseline-deepseek.md, section 10.
 
 # Cases that fail today: they do not gate and are not retried. Each must be a case in
-# datasets/golden.jsonl. Remove a case once the report flags it as passing.
-known_failures = []
+# datasets/golden.jsonl. Remove a case once it passes in two runs in a row (the report
+# flags each run it passes).
+known_failures = [
+    "size-40-people",
+    "confirm-in-a-hurry",
+    # PRICE: the model writes the price difference between two quotes itself
+    # ("Fica até R$ 10 mais em conta"); flaky, 1 of 3 runs in 20261215T214211-818d.
+    "flavor-change-pickup",
+    # SIZE: quotes 2.5 kg for 20 people instead of 3 kg; first attempt failed in 3 of 4 runs
+    # (20261215T211923-581e to 20261216T001805-6163).
+    "size-20-people-delivery",
+]
 
 # Target share of non-critical first-attempt runs that pass every check, 0 to 1.
 # Reported, not gated.

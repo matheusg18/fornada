@@ -137,8 +137,9 @@ before anything runs.
 
 **Fixing a known failure.** When a listed case passes, the report flags it
 ("passed: remove it from `known_failures`") and `summary.json` lists it in
-`fixed_known_failures`. Remove it from the list in the pull request that fixed
-it; from then on it gates like any other case. A pull request that adds a name
+`fixed_known_failures`. One pass of a flaky case proves little: remove it from
+the list once it passes in two runs in a row, in the pull request that fixed it;
+from then on it gates like any other case. A pull request that adds a name
 to the list accepts a failure, so it should say why.
 
 ## In CI

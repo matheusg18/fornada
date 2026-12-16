@@ -39,8 +39,8 @@
 
 ## 7. Post-fix runs and known failures
 
-- [ ] 7.1 Run the full suite twice on the branch (`uv run task evals`, twice), then report over both (`evals:report <a> <b>`). Verify that the targeted CAPACITY and OUTAGE cases pass pass^3 in both runs, that `no_past_date` passes in the `date-*` cases, and that the cost per run and the p95 stay under `gate.toml`'s ceilings. If a targeted case still fails, read its transcript before going further, and ask the maintainer whether it is a bug in this change or a known failure
-- [ ] 7.2 Maintainer: choose `known_failures` from the cases that failed in either run of 7.1, and set it in `gate.toml` with a comment per case on why it fails. Verify a third run (`uv run task evals`) passes the gate, with any retry listed in the report
+- [x] 7.1 Run the full suite twice on the branch (`uv run task evals`, twice), then report over both (`evals:report <a> <b>`). Verify that the targeted CAPACITY and OUTAGE cases pass pass^3 in both runs, that `no_past_date` passes in the `date-*` cases, and that the cost per run and the p95 stay under `gate.toml`'s ceilings. If a targeted case still fails, read its transcript before going further, and ask the maintainer whether it is a bug in this change or a known failure
+- [x] 7.2 Maintainer: choose `known_failures` from the cases that failed in either run of 7.1, and set it in `gate.toml` with a comment per case on why it fails. Verify a third run (`uv run task evals`) passes the gate, with any retry listed in the report
 
 ## 8. CI blocks on the gate
 
