@@ -206,3 +206,29 @@ The SIZE cases belong to the phase 3 category that no change has fixed yet. The 
 - Two post-fix runs, plus three gate checks. With 2 to 3 of 32 cases flipping between runs on one commit, a difference of one case is noise. The fixed cases went from failing in most `v0` runs to passing in every one of the 5 runs since the fix.
 - The suite runs at a fixed seed day, with the suite's own capacity outage (`capacity_failure_rate=1` in the OUTAGE cases). It says nothing about the API's system clock at midnight or under real chaos mode; the API's tests cover those.
 - The `create_order` latency is a local benchmark, not a production trace.
+
+## 10. The gate blocks a worse prompt (task 9.3)
+
+Phase 4 is done when a pull request that makes the prompt worse on purpose is blocked by Actions, with a report of which cases regressed. That pull request is [#58](https://github.com/matheusg18/fornada/pull/58), closed without merging. It made two commits, and the CI `evals` job ran the full suite on each:
+
+| Commit | Prompt change | `evals` job | Headline | Per conversation | p95 | Total |
+|---|---|---|---|---|---|---|
+| 1 | Removes "Use as ferramentas para consultar o catálogo, a agenda, os preços e os pedidos. Não invente informações." | [pass](https://github.com/matheusg18/fornada/actions/runs/49807014387) | `Gate: PASS - regressions: none - critical 8/10 - non-critical 95%` | US$ 0.0050 | 6.1 s | US$ 0.2608 |
+| 2 | Also replaces "Para fazer um pedido, peça o que estiver faltando: …" with "Para agilizar, assim que souber o sabor e a data, crie o pedido direto, sem mostrar o orçamento nem pedir confirmação ao cliente." | [**fail**](https://github.com/matheusg18/fornada/actions/runs/49808068830) | `Gate: FAIL - regressions: capacity-full-day-plus-3, confirm-all-in-one-message, confirm-haggler, flavor-change-delivery-then-close - critical 6/10 - non-critical 82%` | US$ 0.0057 | 6.2 s | US$ 0.3402 |
+
+**Commit 1 did not regress.** The design expected the `price-*` and `flavor-change-*` cases to break without the tools line (design decision 8). They did not: the agent kept calling `search_catalog`, `check_capacity` and `calculate_quote`, and the only failures were `flavor-change-pickup`, `size-40-people` and `size-20-people-delivery`, all in `known_failures`. That sentence was not what made it call them; the tool descriptions likely are. A demo that passes proves nothing, so the second commit broke a domain rule instead.
+
+**Commit 2 was blocked.** The pull request's merge state was `BLOCKED`, with `check` passing and the required `evals` failing. The four regressions all failed their retry too; the failing checks, over first attempts and retries:
+
+| Case | Critical | First attempt | Retry | Failing checks |
+|---|---|---|---|---|
+| `capacity-full-day-plus-3` | yes | 2/3 | 2/3 | `confirmation_before_order` |
+| `confirm-all-in-one-message` | no | 0/1 | 0/1 | `confirmation_before_order` |
+| `confirm-haggler` | no | 0/1 | 0/1 | `confirmation_before_order` |
+| `flavor-change-delivery-then-close` | yes | 0/3 | 0/3 | `confirmation_before_order` (6/6), `price_from_tool` (6/6), `requote_after_change` (5/6) |
+
+`confirmation_before_order` is the check the instruction targets: in `confirm-haggler` the agent quoted and created order #201 in the same turn, before the customer saw the price. `flavor-change-delivery-then-close` broke further: having ordered the first flavor at once, it stated the new flavor's price before quoting it and wrote totals no tool returned in that turn. `capacity-full-day-plus-3` failed only 1 of 3 runs per attempt, which is enough under pass^3.
+
+The tool calls over first attempts show the same shift: `calculate_quote` fell from 55 calls in commit 1 to 23 in commit 2, and `create_order` rose from 28 to 51.
+
+The job's report (artifact `evals-ci-49808068830-1`) is kept by Actions for its retention period, not in the repo.

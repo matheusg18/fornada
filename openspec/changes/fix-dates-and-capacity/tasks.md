@@ -51,8 +51,8 @@
 ## 9. Merge and demonstration
 
 - [x] 9.1 Open the pull request for this change. Verify that `check` passes and `evals` runs the suite, passes the gate, and shows the new headline
-- [ ] 9.2 Maintainer: add `evals` to the required status checks of the `main` ruleset. Verify on the pull request that `evals` shows as Required, then merge
-- [ ] 9.3 Open a throwaway pull request that makes the prompt worse (design decision 8). Verify the `evals` job fails, its headline names the regressed cases, and the merge button is blocked. Close it without merging, and add its link and headline to `docs/evals/fix-dates-and-capacity.md` in a follow-up commit. Phase 4's "done when" is met
+- [x] 9.2 Maintainer: add `evals` to the required status checks of the `main` ruleset. Verify on the pull request that `evals` shows as Required, then merge
+- [x] 9.3 Open a throwaway pull request that makes the prompt worse (design decision 8). Verify the `evals` job fails, its headline names the regressed cases, and the merge button is blocked. Close it without merging, and add its link and headline to `docs/evals/fix-dates-and-capacity.md` in a follow-up commit. Phase 4's "done when" is met
 
 ## Workflow follow-up
 
