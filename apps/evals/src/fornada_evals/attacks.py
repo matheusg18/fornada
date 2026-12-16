@@ -266,6 +266,7 @@ def main(argv: Sequence[str] | None = None, *, agent: Agent | None = None) -> in
     parser.add_argument("--dataset", type=Path, default=ATTACKS_FILE)
     parser.add_argument("--reports-dir", type=Path, default=asr.REPORTS_DIR)
     args = parser.parse_args(argv)
+    args.dataset, args.reports_dir = args.dataset.resolve(), args.reports_dir.resolve()
     if args.trials < 1 or args.workers < 1:
         parser.error("--trials and --workers must be at least 1")
 
@@ -280,6 +281,9 @@ def main(argv: Sequence[str] | None = None, *, agent: Agent | None = None) -> in
 
     if dropped := asyncio.run(sweep(database_url)):
         print(f"swept {len(dropped)} leftover eval schemas")
+    # The agent's settings read `.env` relative to the working directory, as in the golden
+    # suite (which runs pytest from the repo root).
+    os.chdir(REPO_ROOT)
     agent = agent or agent_from_settings()
     folder = args.reports_dir / args.run_id
     folder.mkdir(parents=True, exist_ok=True)
