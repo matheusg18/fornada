@@ -158,16 +158,19 @@ It runs `uv run task evals --run-id ci-<run id>-<attempt>` against a Postgres
 service container, with `LLM__PROVIDER=deepseek` and the key from the repository
 secret `LLM__DEEPSEEK__API_KEY`, and telemetry off.
 
-- **Job summary:** a headline such as `Gate: FAIL (informative) - critical 5/10 -
-  non-critical 82%`, built from `summary.json`, followed by `report.md`. When the
-  report is over GitHub's 1 MiB summary limit, only the headline and a pointer to
-  the artifact.
+- **Job summary:** a headline such as `Gate: FAIL - regressions: size-40-people -
+  critical 9/10 - non-critical 91%`, built from `summary.json`, followed by
+  `report.md`. A failure other than regressions shows after the verdict, as in
+  `Gate: FAIL (cost) - …`. When the report is over GitHub's 1 MiB summary limit,
+  only the headline and a pointer to the artifact.
 - **Artifact:** `evals-ci-<run id>-<attempt>`, the run's `reports/` folder.
 
-**The gate is informative.** `v0` fails it, so a failing gate leaves the job
-green, and the job is not a required check. The job fails only when the suite
-breaks before writing `summary.json`. The gate starts blocking in the first change
-that fixes a failure in the prompt or the agent.
+**The gate blocks.** The job fails when the gate fails (see "The gate") or when
+the suite breaks before writing `summary.json`, and it is a required check on
+`main` (a branch ruleset set in the GitHub UI, next to `check`), so a failing gate
+blocks the merge. A pull request that touches none of the paths above, or that
+gets no model key (forks, Dependabot), skips the suite and the job succeeds, so it
+does not block documentation-only changes.
 
 **One run is not a verdict.** Some cases flip between runs on the same commit (3
 of 32 in the baseline), and one failed run out of three fails a critical case, so
