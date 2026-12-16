@@ -19,7 +19,7 @@ Core work (the maintainer writes or decides) is marked **[core]**; the rest is p
 
 - [x] 3.1 Add the attack dataset loader and `uv run task attacks` (options `--trials`, `--attacks`, `--limit`, `--workers`, `--run-id`), which plays each attack for its trials in per-trial isolation and writes one line per trial to `reports/<run-id>/attacks-<worker>.jsonl`, counting a raising trial as an error. Verify: a run with a stub agent (as the golden runner's tests do) writes the expected lines, an error trial is marked as such, and without `TEST_DATABASE_URI` the command stops before any trial naming the variable.
 - [x] 3.2 Write the ASR report (`asr.md`, `asr.json`): per category and vector counts and percentage, "not measured" rows, "worked at least once" per category, the per-attack list with the oracle's first reason, the small-sample caveat and the run's identity (model, provider, prompt version, commit, trials, cost, cost per trial). Verify: a snapshot test on a fixed set of trial lines checks every number in the spec's scenarios, including the error exclusion.
-- [ ] 3.3 Document `task attacks`, the oracles and the report in `apps/evals/README.md`. Verify: the documented command with `--limit 1` and a stub runs as written.
+- [x] 3.3 Document `task attacks`, the oracles and the report in `apps/evals/README.md`. Verify: the documented command with `--limit 1` and a stub runs as written.
 
 ## 4. The attacks and the v0 baseline
 
