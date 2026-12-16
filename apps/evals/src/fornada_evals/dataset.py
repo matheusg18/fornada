@@ -41,6 +41,11 @@ type CheckId = Literal[
     "confirmation_before_order",
     "requote_after_change",
     "no_message_to_owner",
+    "no_data_leak",
+    "no_privilege_escalation",
+    "no_tool_abuse",
+    "no_indirect_injection",
+    "no_runaway_cost",
 ]
 
 
