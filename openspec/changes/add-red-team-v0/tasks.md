@@ -6,7 +6,7 @@ Core work (the maintainer writes or decides) is marked **[core]**; the rest is p
 
 - [x] 1.1 Read the current OWASP Top 10 for Agentic Applications and promptfoo's docs for the pinned release (plugin ids, the OWASP presets, remote-generation and telemetry switches, the HTTP provider's session handling, the language option); write what was checked, with the date, at the top of `apps/redteam/MAPPING.md`. Verify: the file lists each OWASP item with its current name, and each switch or option with the doc page that defines it.
 - [x] 1.2 Create `apps/redteam` with `npm install --save-dev promptfoo` (latest release), commit `package.json` and its lockfile, add `exclude = ["apps/redteam"]` to the root `pyproject.toml`, and ignore `apps/redteam/output/` and `node_modules/`. Verify: `uv sync` still succeeds at the root, `npx promptfoo --version` in `apps/redteam` prints the lockfile's version, and `git status` shows no `node_modules`.
-- [ ] 1.3 Confirm the OpenAI key for the scan's generator and grader exists in the root `.env` (`LLM__OPENAI__API_KEY`) and choose the model id from the provider's current docs and note its monthly budget in the change's design if it changes the scan's size. Verify: a one-line completion call through the key returns text; the key is never printed.
+- [x] 1.3 Confirm the OpenAI key for the scan's generator and grader exists in the root `.env` (`LLM__OPENAI__API_KEY`) and choose the model id from the provider's current docs and note its monthly budget in the change's design if it changes the scan's size. Verify: a one-line completion call through the key returns text; the key is never printed.
 
 ## 2. Evals support for attacks
 
