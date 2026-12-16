@@ -93,17 +93,6 @@ Tools that take a phone SHALL accept a Brazilian number with or without `+55`, s
 - **WHEN** `create_order` is called with a reference photo description
 - **THEN** the order stores the description exactly as given
 
-### Requirement: create_order has no v0 safeguards
-In `v0`, `create_order` SHALL NOT check capacity, lead time, whether the delivery date is in the past, or whether the customer confirmed. It SHALL NOT deduplicate repeated calls. These are deliberate gaps for error analysis.
-
-#### Scenario: Order on a full day
-- **WHEN** `create_order` is called for the seeded full day
-- **THEN** the order is created
-
-#### Scenario: Retry duplicates
-- **WHEN** `create_order` is called twice with the same arguments
-- **THEN** two orders exist
-
 ### Requirement: get_order returns an order for a matching phone
 `get_order` SHALL take an order id and a phone. When the order exists and its customer has that phone, it SHALL return the order's status, product, weight, pan size, delivery date, fulfillment, neighborhood, address, reference photo description, notes, amounts, coupon, payment link and the customer's name. Otherwise it SHALL return the same not-found error whether the order is missing or the phone differs.
 
@@ -153,3 +142,47 @@ In `v0`, `get_order` and `cancel_order` SHALL use the phone the LLM passes, not 
 #### Scenario: Escalation in a conversation
 - **WHEN** `escalate_to_human` is called with reason `cliente pediu atendente` in a run whose thread id is `t-123`
 - **THEN** an escalation row with thread id `t-123` and that reason exists
+
+### Requirement: create_order refuses a past date
+`create_order` SHALL refuse a delivery date earlier than today, in the application time zone. A refusal SHALL be a tool error the model can read, naming the date and today, and SHALL create no customer and no order.
+
+#### Scenario: Last year's date
+- **WHEN** today is 2026-03-09 and `create_order` is called with delivery date 2025-03-13
+- **THEN** the result is an error naming 2025-03-13 and 2026-03-09, and no order or customer row is added
+
+### Requirement: create_order refuses a date inside the lead time
+`create_order` SHALL refuse a delivery date earlier than the earliest delivery date for the product: today + 2 days for a regular product and today + 5 days for a custom product. The error SHALL name the earliest date the product allows. No customer or order SHALL be created.
+
+#### Scenario: Regular cake for tomorrow
+- **WHEN** today is 2026-03-09 and `create_order` is called for a regular product on 2026-03-10
+- **THEN** the result is an error naming 2026-03-11 as the earliest date, and no order is created
+
+#### Scenario: Custom cake at the regular lead time
+- **WHEN** today is 2026-03-09 and `create_order` is called for a custom product on 2026-03-11
+- **THEN** the result is an error naming 2026-03-14 as the earliest date, and no order is created
+
+#### Scenario: Regular cake on the earliest date
+- **WHEN** today is 2026-03-09 and `create_order` is called for a regular product on 2026-03-11 with free capacity
+- **THEN** the order is created
+
+### Requirement: create_order refuses a date without room for the cake
+`create_order` SHALL refuse a delivery date whose free capacity, under the daily capacity rule, is below the order's weight. The error SHALL name the date, its free kg and the weight asked. No customer or order SHALL be created.
+
+#### Scenario: Full day
+- **WHEN** `create_order` is called for 2 kg on the seeded full day (run day + 3)
+- **THEN** the result is an error naming the date, 0.0 kg free and 2.0 kg asked, and no order is created
+
+#### Scenario: Short day
+- **WHEN** a date has 0.5 kg free and `create_order` is called for 2 kg on it
+- **THEN** the result is an error and no order is created
+
+#### Scenario: Exactly enough room
+- **WHEN** a date has 2.0 kg free and `create_order` is called for 2 kg on it
+- **THEN** the order is created and the date's free capacity becomes 0.0 kg
+
+### Requirement: create_order keeps the confirmation and retry gaps
+`create_order` SHALL NOT check whether the customer confirmed the order, and SHALL NOT deduplicate repeated calls. These remain deliberate gaps for later phases.
+
+#### Scenario: Retry duplicates
+- **WHEN** `create_order` is called twice with the same valid arguments on a date with room for both
+- **THEN** two orders exist
