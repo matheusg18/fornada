@@ -44,9 +44,9 @@
 
 ## 8. CI blocks on the gate
 
-- [ ] 8.1 In `.github/workflows/ci.yaml`, make the evals job fail when the gate fails (pass the suite's exit status through once `summary.json` exists), change the headline to `Gate: PASS|FAIL - regressions: <names or none> - critical x/y - non-critical z%`, drop the informative note, and update the header comment. Verify with `actionlint` (through `npx` or its release binary) and by running the summary step's shell locally against the summaries from 7.1 and 7.2, one failing and one passing, writing to a scratch file
-- [ ] 8.2 Update `apps/evals/README.md` ("In CI": the job blocks, it is required, skips still succeed) and `AGENTS.md` (the **CI** entry and the **Evals** section: the gate blocks; known failures and retries in one sentence each). Verify by reading both against `ci.yaml`
-- [ ] 8.3 Write `docs/evals/fix-dates-and-capacity.md`: the reproduction run (1.1), the two post-fix runs against the `v0` baseline per case and per check, cost per run and p95 (including the date line's tokens and `create_order`'s p95), the retries seen, and the chosen `known_failures`. Verify every number traces to a run id in the doc
+- [x] 8.1 In `.github/workflows/ci.yaml`, make the evals job fail when the gate fails (pass the suite's exit status through once `summary.json` exists), change the headline to `Gate: PASS|FAIL - regressions: <names or none> - critical x/y - non-critical z%`, drop the informative note, and update the header comment. Verify with `actionlint` (through `npx` or its release binary) and by running the summary step's shell locally against the summaries from 7.1 and 7.2, one failing and one passing, writing to a scratch file
+- [x] 8.2 Update `apps/evals/README.md` ("In CI": the job blocks, it is required, skips still succeed) and `AGENTS.md` (the **CI** entry and the **Evals** section: the gate blocks; known failures and retries in one sentence each). Verify by reading both against `ci.yaml`
+- [x] 8.3 Write `docs/evals/fix-dates-and-capacity.md`: the reproduction run (1.1), the two post-fix runs against the `v0` baseline per case and per check, cost per run and p95 (including the date line's tokens and `create_order`'s p95), the retries seen, and the chosen `known_failures`. Verify every number traces to a run id in the doc
 
 ## 9. Merge and demonstration
 

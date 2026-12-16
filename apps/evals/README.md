@@ -98,6 +98,9 @@ DeepSeek Flash (the default) the cost metric gives about US$ 0.0046 a conversati
 so about US$ 0.24 a run, an upper bound (peak price, no cache discount; see
 [`v0-baseline-deepseek.md`](../../docs/evals/v0-baseline-deepseek.md), section 9).
 With Claude Haiku 4.5 it was about US$ 0.015 a conversation, so about US$ 0.80 a run.
+Retries add their conversations: the runs in
+[`fix-dates-and-capacity.md`](../../docs/evals/fix-dates-and-capacity.md) cost
+US$ 0.27 to 0.28 each.
 
 ## The gate
 
