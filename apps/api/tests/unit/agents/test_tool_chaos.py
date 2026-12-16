@@ -1,6 +1,7 @@
 """Chaos faults injected by the tools before their work: latency and the
-`check_capacity` outage. No database: the session factory is a fake that counts
-calls and fails, so a call that reaches it ends as a generic internal error."""
+capacity outage, which fails `check_capacity` and `create_order`. No database:
+the session factory is a fake that counts calls and fails, so a call that
+reaches it ends as a generic internal error."""
 
 import datetime as dt
 import logging
@@ -26,7 +27,9 @@ from fornada_api.services.clock import FixedClock
 
 pytestmark = pytest.mark.anyio
 
-OUTAGE_TEXT = "internal error in check_capacity; try again later or escalate to a human"
+
+def outage_text(name: str) -> str:
+    return f"internal error in {name}; try again later or escalate to a human"
 
 
 class CountingSessionmaker:
@@ -78,6 +81,17 @@ def chaos_attrs(span: ReadableSpan) -> dict[str, Any]:
 
 
 QUOTE_ARGS = {"product_slug": "bolo-chocolate", "weight_kg": "2.5", "fulfillment": "pickup"}
+ORDER_ARGS = {
+    **QUOTE_ARGS,
+    "customer_name": "Ana",
+    "phone": "81 98765-4321",
+    "delivery_date": "2026-10-20",
+}
+# The tools that read capacity, so a capacity outage fails both.
+OUTAGE_CALLS = pytest.mark.parametrize(
+    ("name", "args"),
+    [("check_capacity", {"date": "2026-10-20"}), ("create_order", ORDER_ARGS)],
+)
 
 
 # --- latency -----------------------------------------------------------------
@@ -104,46 +118,56 @@ async def test_zero_delay_is_recorded(spans: InMemorySpanExporter) -> None:
     assert chaos_attrs(tool_span(spans, "search_catalog")) == {tracing.FORNADA_CHAOS_DELAY_MS: 0}
 
 
-# --- check_capacity outage ---------------------------------------------------
+# --- capacity outage ---------------------------------------------------------
 
 
-async def test_outage_returns_the_generic_error(spans: InMemorySpanExporter) -> None:
-    message, maker = await call(
-        "check_capacity", {"date": "2026-10-20"}, chaos=chaos(capacity_failure_rate=1.0)
-    )
+@OUTAGE_CALLS
+async def test_outage_returns_the_generic_error(
+    spans: InMemorySpanExporter, name: str, args: dict[str, Any]
+) -> None:
+    message, maker = await call(name, args, chaos=chaos(capacity_failure_rate=1.0))
     assert message.status == "error"
-    assert message.content == OUTAGE_TEXT
+    assert message.content == outage_text(name)
+    # No session opened: no read, and for `create_order` no order.
     assert maker.calls == 0
 
 
-async def test_outage_marks_the_span(spans: InMemorySpanExporter) -> None:
-    await call("check_capacity", {"date": "2026-10-20"}, chaos=chaos(capacity_failure_rate=1.0))
-    span = tool_span(spans, "check_capacity")
+@OUTAGE_CALLS
+async def test_outage_marks_the_span(
+    spans: InMemorySpanExporter, name: str, args: dict[str, Any]
+) -> None:
+    await call(name, args, chaos=chaos(capacity_failure_rate=1.0))
+    span = tool_span(spans, name)
     attrs = span.attributes or {}
     assert attrs[tracing.FORNADA_CHAOS_FAULT] == tracing.CHAOS_FAULT_CAPACITY_UNAVAILABLE
     assert span.status.status_code is StatusCode.ERROR
     assert attrs[tracing.ERROR_TYPE] == "tool_error"
 
 
+@OUTAGE_CALLS
 async def test_outage_logs_one_warning_without_traceback(
-    spans: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    spans: InMemorySpanExporter,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    args: dict[str, Any],
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="fornada_api"):
-        await call("check_capacity", {"date": "2026-10-20"}, chaos=chaos(capacity_failure_rate=1.0))
+        await call(name, args, chaos=chaos(capacity_failure_rate=1.0))
     (record,) = [r for r in caplog.records if r.name.startswith("fornada_api")]
     assert record.levelno == logging.WARNING
     assert record.getMessage() == "chaos fault injected"
-    assert record.__dict__["tool"] == "check_capacity"
+    assert record.__dict__["tool"] == name
     assert record.__dict__["fault"] == "capacity_unavailable"
     assert record.exc_info is None
 
 
-async def test_rate_zero_reaches_the_database(spans: InMemorySpanExporter) -> None:
-    _, maker = await call(
-        "check_capacity", {"date": "2026-10-20"}, chaos=chaos(capacity_failure_rate=0.0)
-    )
+@OUTAGE_CALLS
+async def test_rate_zero_reaches_the_database(
+    spans: InMemorySpanExporter, name: str, args: dict[str, Any]
+) -> None:
+    _, maker = await call(name, args, chaos=chaos(capacity_failure_rate=0.0))
     assert maker.calls == 1
-    assert tracing.FORNADA_CHAOS_FAULT not in chaos_attrs(tool_span(spans, "check_capacity"))
+    assert tracing.FORNADA_CHAOS_FAULT not in chaos_attrs(tool_span(spans, name))
 
 
 async def test_other_tools_never_fail_by_injection(spans: InMemorySpanExporter) -> None:

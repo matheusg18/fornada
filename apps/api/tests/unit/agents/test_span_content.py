@@ -90,6 +90,14 @@ def test_system_instructions() -> None:
     ]
 
 
+def test_system_instructions_with_the_date_line() -> None:
+    sent = span_content.system_instructions("Você é a atendente.", "Hoje é segunda-feira.")
+    assert json.loads(sent) == [
+        {"type": "text", "content": "Você é a atendente."},
+        {"type": "text", "content": "Hoje é segunda-feira."},
+    ]
+
+
 def test_text_messages() -> None:
     assert json.loads(span_content.text_messages("assistant", ["Oi!", "Posso ajudar?"])) == [
         {"role": "assistant", "parts": [{"type": "text", "content": "Oi!"}]},

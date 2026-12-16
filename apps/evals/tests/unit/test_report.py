@@ -5,9 +5,13 @@ from typing import Any
 import pytest
 
 from fornada_evals.report import (
+    GATE_FILE,
     CheckResult,
     Gate,
+    GateError,
     RunResult,
+    cases_to_retry,
+    load_gate,
     load_runs,
     main,
     nearest_rank_p95,
@@ -30,6 +34,7 @@ def run(
     run_id: str = "run-a",
     cost: float = 0.01,
     latencies_ms: list[float] | None = None,
+    attempt: int = 1,
 ) -> RunResult:
     return RunResult(
         run_id=run_id,
@@ -37,6 +42,7 @@ def run(
         category="DATE",
         critical=critical,
         run_index=run_index,
+        attempt=attempt,
         checks={"no_past_date": CheckResult(passed=passed, reason=None if passed else REASON)},
         failed=False,
         error=None,
@@ -57,8 +63,22 @@ def run(
     )
 
 
-def critical_runs(*verdicts: bool, run_id: str = "run-a") -> list[RunResult]:
-    return [run(run_index=i, passed=v, run_id=run_id) for i, v in enumerate(verdicts)]
+def critical_runs(
+    *verdicts: bool, run_id: str = "run-a", case: str = "date-wrong-year-27-10", attempt: int = 1
+) -> list[RunResult]:
+    return [
+        run(case, run_index=i, passed=v, run_id=run_id, attempt=attempt)
+        for i, v in enumerate(verdicts)
+    ]
+
+
+def known(*names: str) -> Gate:
+    return Gate(
+        min_noncritical_rate=None,
+        max_cost_per_run_usd=None,
+        max_p95_turn_latency_s=None,
+        known_failures=frozenset(names),
+    )
 
 
 def noncritical(passing: int, failing: int) -> list[RunResult]:
@@ -91,7 +111,8 @@ class TestGate:
         assert case["runs"] == 3 and case["passed_runs"] == 2
         assert case["passed"] is False
         assert summary["gate"]["passed"] is False
-        assert "critical cases" in summary["gate"]["failures"]
+        assert summary["gate"]["failures"] == ["regressions"]
+        assert summary["gate"]["regressions"] == ["date-wrong-year-27-10"]
 
     def test_critical_case_passing_three_of_three_passes(self) -> None:
         summary = summarize(critical_runs(True, True, True), NO_GATE)
@@ -101,17 +122,27 @@ class TestGate:
         assert case["passed"] is True
         assert summary["gate"]["passed"] is True
 
-    def test_noncritical_rate_below_minimum_fails(self) -> None:
+    def test_noncritical_rate_below_minimum_is_a_missed_target(self) -> None:
+        failing = ("case-7", "case-8", "case-9")
         gate = Gate(
-            min_noncritical_rate=0.8, max_cost_per_run_usd=None, max_p95_turn_latency_s=None
+            min_noncritical_rate=0.8,
+            max_cost_per_run_usd=None,
+            max_p95_turn_latency_s=None,
+            known_failures=frozenset(failing),
         )
 
         summary = summarize(noncritical(passing=7, failing=3), gate)
 
         assert summary["noncritical"]["rate"] == pytest.approx(0.7)
-        assert summary["gate"]["failures"] == ["non-critical rate"]
+        assert summary["gate"]["passed"] is True
         markdown = render_markdown(summary)
         assert "70%" in markdown and "80%" in markdown
+        assert "missed (target, not gated)" in markdown
+
+    def test_noncritical_case_that_fails_is_a_regression(self) -> None:
+        summary = summarize(noncritical(passing=1, failing=1), NO_GATE)
+
+        assert summary["gate"]["regressions"] == ["case-1"]
 
     def test_mean_cost_above_ceiling_fails_naming_the_cost_check(self) -> None:
         gate = Gate(
@@ -206,3 +237,129 @@ def test_main_writes_the_report_and_exits_with_the_gate(
     summary: dict[str, Any] = json.loads((tmp_path / "run-a" / "summary.json").read_text())
     assert summary["gate"]["passed"] is (status == 0)
     assert (tmp_path / "run-a" / "report.md").exists()
+
+
+def test_markdown_shows_a_passing_checks_note() -> None:
+    note = "turn 4: create_order for 2026-10-30 refused by the tool"
+    failed = run(passed=False)
+    failed.checks["order_on_open_date"] = CheckResult(passed=True, reason=note)
+
+    markdown = render_markdown(summarize([failed], NO_GATE))
+
+    assert f"- `order_on_open_date` (passed): {note}" in markdown
+    assert f"- `no_past_date`: {REASON}" in markdown
+
+
+# --- known failures and retries (fix-dates-and-capacity, design decision 6) ---
+
+
+def golden(tmp_path: Path, *names: str) -> Path:
+    path = tmp_path / "golden.jsonl"
+    path.write_text("".join(json.dumps({"name": name}) + "\n" for name in names))
+    return path
+
+
+class TestLoadGate:
+    def test_known_failures_listed(self, tmp_path: Path) -> None:
+        settings = tmp_path / "gate.toml"
+        settings.write_text('known_failures = ["size-40-people"]\n')
+
+        gate = load_gate(settings, golden(tmp_path, "size-40-people", "date-x"))
+
+        assert gate.known_failures == {"size-40-people"}
+
+    def test_no_known_failures(self, tmp_path: Path) -> None:
+        settings = tmp_path / "gate.toml"
+        settings.write_text("known_failures = []\n")
+
+        assert load_gate(settings, golden(tmp_path, "date-x")).known_failures == frozenset()
+
+    def test_unknown_name_is_an_error(self, tmp_path: Path) -> None:
+        settings = tmp_path / "gate.toml"
+        settings.write_text('known_failures = ["size-40-peopel"]\n')
+
+        with pytest.raises(GateError, match="size-40-peopel"):
+            load_gate(settings, golden(tmp_path, "size-40-people"))
+
+    def test_the_committed_gate_loads(self) -> None:
+        load_gate(GATE_FILE)
+
+
+class TestRetries:
+    def test_flaky_critical_case_passes_its_retry(self) -> None:
+        results = critical_runs(True, False, True) + critical_runs(True, True, True, attempt=2)
+
+        summary = summarize(results, NO_GATE)
+
+        [case] = summary["cases"]
+        assert case["passed_first"] is False
+        assert case["retried"] is True and case["passed"] is True
+        assert summary["gate"]["passed"] is True
+        assert summary["retried"] == ["date-wrong-year-27-10"]
+        # The target counts the first attempt, as the v0 baseline did.
+        assert summary["critical"]["passed"] == 0
+        assert case["runs"] == 3 and case["passed_runs"] == 2
+
+    def test_retry_that_fails_is_a_regression(self) -> None:
+        results = critical_runs(True, False, True) + critical_runs(True, True, False, attempt=2)
+
+        summary = summarize(results, NO_GATE)
+
+        assert summary["gate"]["regressions"] == ["date-wrong-year-27-10"]
+        assert "retry **failed**" in render_markdown(summary)
+
+    def test_known_failure_that_fails_does_not_gate_or_retry(self) -> None:
+        results = critical_runs(False, False, False)
+        gate = known("date-wrong-year-27-10")
+
+        summary = summarize(results, gate)
+
+        assert summary["gate"]["passed"] is True
+        assert summary["fixed_known_failures"] == []
+        assert cases_to_retry(results, gate) == []
+
+    def test_known_failure_that_passes_is_flagged(self) -> None:
+        summary = summarize(critical_runs(True, True, True), known("date-wrong-year-27-10"))
+
+        assert summary["fixed_known_failures"] == ["date-wrong-year-27-10"]
+        assert "passed: remove it from `known_failures`" in render_markdown(summary)
+
+    def test_cases_to_retry_skips_passing_and_known(self) -> None:
+        results = (
+            critical_runs(True, False, True, case="flaky")
+            + critical_runs(True, True, True, case="stable")
+            + critical_runs(False, False, False, case="listed")
+        )
+
+        assert cases_to_retry(results, known("listed")) == ["flaky"]
+
+    def test_cost_and_p95_count_retry_runs(self) -> None:
+        first = run(critical=False, passed=False, cost=0.01, latencies_ms=[1000.0])
+        retry = run(critical=False, cost=0.03, latencies_ms=[9000.0], attempt=2)
+        gate = Gate(min_noncritical_rate=None, max_cost_per_run_usd=0.015, max_p95_turn_latency_s=5)
+
+        summary = summarize([first, retry], gate)
+
+        assert summary["cost"]["total_usd"] == pytest.approx(0.04)
+        assert summary["gate"]["failures"] == ["cost", "p95 latency"]
+        # The target rate is the first attempt's.
+        assert summary["noncritical"]["rate"] == 0.0
+
+    def test_case_failing_in_one_of_two_run_ids_fails(self) -> None:
+        results = critical_runs(True, True, True) + critical_runs(True, False, True, run_id="run-b")
+
+        summary = summarize(results, NO_GATE)
+
+        assert summary["gate"]["regressions"] == ["date-wrong-year-27-10"]
+
+    def test_verdict_line_names_the_regressions(self) -> None:
+        markdown = render_markdown(summarize(critical_runs(True, False, True), NO_GATE))
+
+        assert "**Gate: FAILED (regressions: date-wrong-year-27-10)**" in markdown
+
+
+def test_old_result_lines_are_first_attempts() -> None:
+    line = json.loads(run().model_dump_json())
+    del line["attempt"]
+
+    assert RunResult.model_validate(line).attempt == 1

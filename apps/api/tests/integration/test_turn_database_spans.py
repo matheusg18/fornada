@@ -19,7 +19,7 @@ from fornada_api.agents.attendant.prompt import load_system_prompt
 from fornada_api.agents.attendant.tools import default_tools
 from fornada_api.core.telemetry import instrument_engine, uninstrument_engine
 from fornada_api.infrastructure.checkpointer import Checkpointer
-from tests.unit.agents.fakes import ScriptedChatModel, tool_call
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel, tool_call
 
 pytestmark = pytest.mark.anyio
 
@@ -40,7 +40,9 @@ async def turn_spans(
     model = ScriptedChatModel(
         answers=[tool_call("search_catalog", {}, "call-1"), AIMessage("Temos bolos!")]
     )
-    graph = build_graph(model, default_tools(), load_system_prompt("Prompt de teste"))
+    graph = build_graph(
+        model, default_tools(CLOCK), load_system_prompt("Prompt de teste"), clock=CLOCK
+    )
     conversation = uuid.uuid4()
     await GraphAttendant(
         graph.compile(checkpointer=checkpointer.saver), before_turn=checkpointer.ensure_setup

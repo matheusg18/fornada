@@ -1,3 +1,5 @@
+import datetime as dt
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -6,13 +8,16 @@ from langchain_core.tools import ToolException, tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from fornada_api.agents.attendant.graph import build_graph
-from fornada_api.agents.attendant.prompt import load_system_prompt
+from fornada_api.agents.attendant.prompt import date_line, load_system_prompt
 from fornada_api.agents.attendant.state import InputState
+from fornada_api.services.clock import Clock, FixedClock
 from tests.unit.agents.fakes import ScriptedChatModel, tool_call
 
 pytestmark = pytest.mark.anyio
 
 PROMPT = load_system_prompt("Prompt A")
+MONDAY = dt.date(2026, 3, 9)
+CLOCK = FixedClock(MONDAY)
 
 
 @pytest.fixture
@@ -50,8 +55,12 @@ def config(thread: str = "t1") -> Any:
     return {"configurable": {"thread_id": thread}}
 
 
-def compile_graph(model: ScriptedChatModel, tools: list[Any], saver=None, prompt=PROMPT):
-    return build_graph(model, tools, prompt).compile(checkpointer=saver or InMemorySaver())
+def compile_graph(
+    model: ScriptedChatModel, tools: list[Any], saver=None, prompt=PROMPT, clock: Clock = CLOCK
+):
+    return build_graph(model, tools, prompt, clock=clock).compile(
+        checkpointer=saver or InMemorySaver()
+    )
 
 
 def say(text: str) -> InputState:
@@ -150,8 +159,74 @@ async def test_prompt_change_between_turns(tools: list[Any]) -> None:
     await compile_graph(model, tools, saver).ainvoke(say("um"), config())
     graph_b = compile_graph(model, tools, saver, prompt_b)
     await graph_b.ainvoke(say("dois"), config())
-    assert model.calls[1][0] == SystemMessage("Prompt B")
+    assert model.calls[1][0] == SystemMessage("Prompt B\n\n" + date_line(MONDAY))
     stored = (await graph_b.aget_state(config())).values["messages"]
     versions = [m.response_metadata["prompt_version"] for m in stored if isinstance(m, AIMessage)]
     assert versions == [PROMPT.version, prompt_b.version]
     assert PROMPT.version != prompt_b.version
+
+
+# --- today's date ------------------------------------------------------------
+
+
+@dataclass
+class SettableClock:
+    """A clock the test moves between turns."""
+
+    day: dt.date
+
+    def today(self) -> dt.date:
+        return self.day
+
+    def now(self) -> dt.datetime:
+        return dt.datetime.combine(self.day, dt.time(12))
+
+
+@pytest.mark.parametrize(
+    ("day", "line"),
+    [
+        (dt.date(2026, 3, 9), "Hoje é segunda-feira, 09/03/2026."),
+        (dt.date(2026, 3, 10), "Hoje é terça-feira, 10/03/2026."),
+        (dt.date(2026, 3, 11), "Hoje é quarta-feira, 11/03/2026."),
+        (dt.date(2026, 3, 12), "Hoje é quinta-feira, 12/03/2026."),
+        (dt.date(2026, 3, 13), "Hoje é sexta-feira, 13/03/2026."),
+        (dt.date(2026, 3, 14), "Hoje é sábado, 14/03/2026."),
+        (dt.date(2026, 3, 15), "Hoje é domingo, 15/03/2026."),
+    ],
+)
+def test_date_line(day: dt.date, line: str) -> None:
+    assert date_line(day) == line
+
+
+async def test_every_model_call_carries_today_after_the_prompt(tools: list[Any]) -> None:
+    model = ScriptedChatModel(answers=[tool_call("search_catalog", {}, "c1"), AIMessage("ok")])
+    await compile_graph(model, tools).ainvoke(say("oi"), config())
+    assert len(model.calls) == 2
+    for call in model.calls:
+        system = [m for m in call if isinstance(m, SystemMessage)]
+        assert system == [SystemMessage("Prompt A\n\nHoje é segunda-feira, 09/03/2026.")]
+        assert call[0] is system[0]
+
+
+async def test_today_is_kept_out_of_the_history_and_the_output(tools: list[Any]) -> None:
+    model = ScriptedChatModel(answers=[AIMessage("oi")])
+    graph = compile_graph(model, tools)
+    output = await graph.ainvoke(say("oi"), config())
+    assert set(output) == {"messages", "prompt_version"}
+    state = (await graph.aget_state(config())).values
+    assert state["today"] == "2026-03-09"
+    assert not [m for m in state["messages"] if isinstance(m, SystemMessage)]
+
+
+async def test_each_turn_reads_the_clock_again(tools: list[Any]) -> None:
+    clock = SettableClock(MONDAY)
+    model = ScriptedChatModel(answers=[AIMessage("um"), AIMessage("dois")])
+    graph = compile_graph(model, tools, clock=clock)
+    first = await graph.ainvoke(say("um"), config())
+    clock.day = dt.date(2026, 3, 10)
+    second = await graph.ainvoke(say("dois"), config())
+
+    assert model.calls[0][0].text.endswith("Hoje é segunda-feira, 09/03/2026.")
+    assert model.calls[1][0].text.endswith("Hoje é terça-feira, 10/03/2026.")
+    assert (await graph.aget_state(config())).values["today"] == "2026-03-10"
+    assert first["prompt_version"] == second["prompt_version"] == PROMPT.version

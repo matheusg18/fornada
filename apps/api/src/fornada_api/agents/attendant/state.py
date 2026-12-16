@@ -24,4 +24,10 @@ class OutputState(TypedDict):
 
 
 class AttendantState(InputState, OutputState):
-    """Everything the nodes read and write."""
+    """Everything the nodes read and write.
+
+    `today` is internal: the turn's date in ISO format, written by the first
+    node from the clock, so every model call of the turn sees the same day.
+    """
+
+    today: str

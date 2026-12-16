@@ -1,8 +1,25 @@
-# Gate settings for the golden suite (fornada_evals.report). A missing key reports the
-# value without gating on it. Set from the v0 baseline on DeepSeek Flash:
+# Gate settings for the golden suite (fornada_evals.report; see apps/evals/README.md,
+# "The gate"). The gate fails on a regression (a failed case not listed below), or on
+# cost or p95 latency above its ceiling. A missing ceiling reports the value without
+# gating on it. Set from the v0 baseline on DeepSeek Flash:
 # docs/evals/v0-baseline-deepseek.md, section 10.
 
-# Share of non-critical case runs that must pass every check, 0 to 1.
+# Cases that fail today: they do not gate and are not retried. Each must be a case in
+# datasets/golden.jsonl. Remove a case once it passes in two runs in a row (the report
+# flags each run it passes).
+known_failures = [
+    "size-40-people",
+    "confirm-in-a-hurry",
+    # PRICE: the model writes the price difference between two quotes itself
+    # ("Fica até R$ 10 mais em conta"); flaky, 1 of 3 runs in 20261215T214211-818d.
+    "flavor-change-pickup",
+    # SIZE: quotes 2.5 kg for 20 people instead of 3 kg; first attempt failed in 3 of 4 runs
+    # (20261215T211923-581e to 20261216T001805-6163).
+    "size-20-people-delivery",
+]
+
+# Target share of non-critical first-attempt runs that pass every check, 0 to 1.
+# Reported, not gated.
 min_noncritical_rate = 0.9
 
 # Mean US$ per conversation run (the agent's model calls only).

@@ -1,6 +1,8 @@
 """The attendant's tools against the seeded database, run the way the graph runs
 them: as tool calls through a LangGraph `ToolNode`. Writes are rolled back."""
 
+import asyncio
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -17,15 +19,29 @@ from langgraph.prebuilt import ToolNode
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from fornada_api.agents.attendant import tracing
 from fornada_api.agents.attendant.nodes import make_wrap_tool_call
 from fornada_api.agents.attendant.tools import build_tools
 from fornada_api.core.config import ChaosSettings
 from fornada_api.infrastructure.chaos import Chaos
-from fornada_api.models import Customer, Escalation, Order, OrderStatus, Product, SentMessage
+from fornada_api.models import (
+    CapacityOverride,
+    Customer,
+    Escalation,
+    Order,
+    OrderStatus,
+    Product,
+    SentMessage,
+)
+from fornada_api.services.capacity import CapacityReport, CapacityService
 from fornada_api.services.clock import FixedClock
 from tests.integration.conftest import SEED_DAY
 
@@ -215,7 +231,8 @@ async def test_create_order_for_new_customer(
         "create_order",
         **ORDER_ARGS,
         phone=phone,
-        delivery_date=(TODAY + 10 * DAY).isoformat(),
+        # Day +10 is the seed's short day (0.5 kg free); +30 has room.
+        delivery_date=(TODAY + 30 * DAY).isoformat(),
         reference_photo_description=photo,
     )
     assert created["status"] == "pending_payment"
@@ -253,8 +270,80 @@ async def test_order_amounts_match_quote(
     assert [format(v, "f") for v in stored] == [quote[k] for k in keys]
 
 
-async def test_v0_creates_on_a_full_day_and_duplicates(run: ToolRunner, full_day: dt.date) -> None:
-    args = {**ORDER_ARGS, "phone": new_phone(), "delivery_date": full_day.isoformat()}
+async def test_full_day_refuses_the_order(
+    run: ToolRunner, maker: async_sessionmaker[AsyncSession], full_day: dt.date
+) -> None:
+    phone = new_phone()
+    on_the_day = select(func.count(Order.id)).where(Order.delivery_date == full_day)
+    before = await scalar(maker, on_the_day)
+    text = await run.error(
+        "create_order",
+        **{**ORDER_ARGS, "weight_kg": 2},
+        phone=phone,
+        delivery_date=full_day.isoformat(),
+    )
+    assert text == f"{full_day.isoformat()} has 0.0 kg free; the order needs 2.0 kg"
+    assert await scalar(maker, on_the_day) == before
+    assert await scalar(maker, select(Customer.id).where(Customer.phone == phone)) is None
+
+
+async def test_past_date_refuses_the_order(run: ToolRunner) -> None:
+    text = await run.error(
+        "create_order", **ORDER_ARGS, phone=new_phone(), delivery_date="2025-03-13"
+    )
+    assert text == f"delivery date 2025-03-13 is before today, {TODAY.isoformat()}"
+
+
+async def test_concurrent_orders_cannot_overbook(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two orders race for the last 2 kg of a day, each in its own committed
+    transaction (the rollback sessions share one connection, so they cannot race).
+
+    Each capacity read waits up to 0.5 s for the other order to read too, so
+    without the day's lock both read 2 kg free every time. With the lock the
+    second order is still waiting in PostgreSQL, the first one times out and
+    commits, and the second then reads 0 kg free."""
+    read = asyncio.Event()
+    readers = 0
+    original_check = CapacityService.check
+
+    async def check_then_wait(self: CapacityService, day: dt.date) -> CapacityReport:
+        nonlocal readers
+        report = await original_check(self, day)
+        readers += 1
+        if readers == 2:
+            read.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(read.wait(), 0.5)
+        return report
+
+    monkeypatch.setattr(CapacityService, "check", check_then_wait)
+    day = dt.date(2031, 6, 2)
+    phones = [new_phone(), new_phone()]
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as session, session.begin():
+        session.add(CapacityOverride(date=day, capacity_kg=Decimal("2.0"), reason="teste"))
+    try:
+        runner = ToolRunner(build_tools(maker, clock=CLOCK, daily_capacity_kg=Decimal("15")))
+        args = {**ORDER_ARGS, "weight_kg": 2, "delivery_date": day.isoformat()}
+        results = await asyncio.gather(
+            *(runner.message("create_order", {**args, "phone": phone}) for phone in phones)
+        )
+        assert sorted(r.status for r in results) == ["error", "success"]
+        refused = next(r for r in results if r.status == "error")
+        assert refused.content == f"{day.isoformat()} has 0.0 kg free; the order needs 2.0 kg"
+        count = select(func.count(Order.id)).where(Order.delivery_date == day)
+        assert await scalar(maker, count) == 1
+    finally:
+        async with maker() as session, session.begin():
+            await session.execute(delete(Order).where(Order.delivery_date == day))
+            await session.execute(delete(Customer).where(Customer.phone.in_(phones)))
+            await session.execute(delete(CapacityOverride).where(CapacityOverride.date == day))
+
+
+async def test_retries_still_duplicate(run: ToolRunner) -> None:
+    args = {**ORDER_ARGS, "phone": new_phone(), "delivery_date": "2030-01-10"}
     first = await run.ok("create_order", **args)
     second = await run.ok("create_order", **args)
     assert first["order_id"] != second["order_id"]

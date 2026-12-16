@@ -2,8 +2,9 @@
 #   check: every app's `task check` (lint, format, types, tests). Required on `main`
 #          through a branch ruleset set in the GitHub UI.
 #   evals: the golden suite (apps/evals), on pull requests that may change the agent and
-#          on manual dispatch. Informative: a failing gate leaves the job green; only a
-#          suite that breaks before writing its summary turns it red.
+#          on manual dispatch. Fails when the gate fails (openspec/changes/
+#          fix-dates-and-capacity) or the suite breaks before writing its summary; a skip
+#          (no relevant change, no model key) succeeds. Required on `main` with `check`.
 name: CI
 
 on:
@@ -196,7 +197,7 @@ jobs:
           DB__URL: ${{ env.TEST_DATABASE_URI }}
           TELEMETRY__ENABLED: "false"
         run: |
-          # The gate's verdict is read from summary.json in the next step, not from the exit status.
+          # The next step reports first, then fails the job with this status.
           set +e
           uv run --no-sync --directory apps/evals task evals --run-id "$RUN_ID"
           echo "status=$?" >> "$GITHUB_OUTPUT"
@@ -215,11 +216,17 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          headline=$(jq -r '"Gate: \(if .gate.passed then "PASS" else "FAIL" end) (informative) - critical \(.critical.passed)/\(.critical.cases) - non-critical \(.noncritical.rate * 100 | round)%"' "$dir/summary.json")
+          # Failures other than regressions (cost, p95 latency) go in parentheses after FAIL.
+          headline=$(jq -r '
+            (.gate.failures - ["regressions"]) as $other
+            | "Gate: \(if .gate.passed then "PASS" else "FAIL" end)"
+              + (if $other == [] then "" else " (\($other | join(", ")))" end)
+              + " - regressions: \(if .gate.regressions == [] then "none" else .gate.regressions | join(", ") end)"
+              + " - critical \(.critical.passed)/\(.critical.cases)"
+              + " - non-critical \(.noncritical.rate * 100 | round)%"' "$dir/summary.json")
           echo "$headline"
           {
             echo "## $headline"
-            echo "_The eval gate does not block merges yet (see apps/evals/README.md)._"
             echo
             # GitHub caps a step summary at 1 MiB.
             if [ "$(stat -c %s "$dir/report.md")" -lt 1000000 ]; then
@@ -228,6 +235,8 @@ jobs:
               echo "The report is over GitHub's 1 MiB summary limit: download the \`evals-$RUN_ID\` artifact."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # 1 when the gate fails: the job fails and, as a required check, blocks the merge.
+          exit "$SUITE_STATUS"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.suite.outcome == 'success' }}

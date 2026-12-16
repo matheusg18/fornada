@@ -30,7 +30,7 @@ from fornada_api.agents.attendant.tools import build_tools
 from fornada_api.core.config import ChaosSettings
 from fornada_api.infrastructure.chaos import Chaos
 from fornada_api.services.clock import FixedClock
-from tests.unit.agents.fakes import ScriptedChatModel, tool_call
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel, tool_call
 
 pytestmark = pytest.mark.anyio
 
@@ -80,7 +80,7 @@ TOOLS = [search_catalog, check_capacity, calculate_quote, get_order]
 
 
 def build(model: ScriptedChatModel, *, capture_content: bool = False) -> tuple[GraphAttendant, Any]:
-    graph = build_graph(model, TOOLS, PROMPT, capture_content=capture_content)
+    graph = build_graph(model, TOOLS, PROMPT, clock=CLOCK, capture_content=capture_content)
     compiled = graph.compile(checkpointer=InMemorySaver())
     return GraphAttendant(compiled, capture_content=capture_content), compiled
 
@@ -535,8 +535,10 @@ async def test_chat_span_carries_input_output_and_instructions(
     sent = content(chat, tracing.GEN_AI_INPUT_MESSAGES)
     assert [m["role"] for m in sent] == ["user"]
     assert texts(sent) == ["Quero um bolo de chocolate"]
+    # Two parts: the prompt file, then the date line (not part of the version).
     assert content(chat, tracing.GEN_AI_SYSTEM_INSTRUCTIONS) == [
-        {"type": "text", "content": PROMPT.text}
+        {"type": "text", "content": PROMPT.text},
+        {"type": "text", "content": "Hoje é segunda-feira, 09/03/2026."},
     ]
     (out,) = content(chat, tracing.GEN_AI_OUTPUT_MESSAGES)
     assert out["role"] == "assistant"
@@ -737,13 +739,14 @@ class NoDatabase:
 
 
 def build_with_real_tools(model: ScriptedChatModel, chaos: Chaos | None) -> GraphAttendant:
+    clock = FixedClock(dt.date(2026, 10, 7))
     tools = build_tools(
         cast(async_sessionmaker[AsyncSession], NoDatabase()),
-        clock=FixedClock(dt.date(2026, 10, 7)),
+        clock=clock,
         daily_capacity_kg=Decimal(15),
         chaos=chaos,
     )
-    compiled = build_graph(model, tools, PROMPT).compile(checkpointer=InMemorySaver())
+    compiled = build_graph(model, tools, PROMPT, clock=clock).compile(checkpointer=InMemorySaver())
     return GraphAttendant(compiled, chaos_enabled=chaos is not None)
 
 

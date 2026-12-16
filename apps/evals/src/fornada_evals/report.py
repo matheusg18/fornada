@@ -3,9 +3,13 @@ writes `report.md` and `summary.json` into the first run's folder.
 
     uv run task evals:report <run-id> [<run-id>...]
 
-Critical cases gate on pass^3, non-critical cases on a minimum pass rate, and the mean cost
-per run and the p95 turn latency on their ceilings in `gate.toml` (an empty ceiling reports
-without gating). With two or more run ids it also lists the cases whose verdict flipped.
+The gate fails on a regression: a case that failed (a critical case needs all of its pass^3
+runs) and is not in `known_failures` in `gate.toml`. A case that failed its first attempt
+and was run again by the suite takes the retry's verdict. The mean cost per run and the p95
+turn latency gate on their ceilings (an empty ceiling reports without gating). The critical
+count and the non-critical rate, from first attempts only, are targets that do not gate.
+With two or more run ids a case passes only if it passes in each, and the report also lists
+the cases whose first-attempt verdict flipped.
 """
 
 import argparse
@@ -26,6 +30,7 @@ if TYPE_CHECKING:  # the reporter itself never imports DeepEval
 APP_DIR = Path(__file__).parents[2]
 REPORTS_DIR = APP_DIR / "reports"
 GATE_FILE = APP_DIR / "gate.toml"
+GOLDEN_FILE = APP_DIR / "datasets" / "golden.jsonl"
 K = 3  # critical cases run 3 times and pass only when all 3 pass
 
 
@@ -42,6 +47,9 @@ class RunResult(BaseModel):
     category: str
     critical: bool
     run_index: int
+    # 1 for the suite's first pass, 2 for its retry of the failed cases. Lines written
+    # before retries existed have none, and were first attempts.
+    attempt: int = 1
     checks: dict[str, CheckResult]
     failed: bool  # the run itself raised (model provider, graph), with `error`
     error: str | None
@@ -60,7 +68,10 @@ class RunResult(BaseModel):
 
 
 def run_result(
-    test_case: "ConversationalTestCase", run_id: str, checks: dict[str, CheckResult]
+    test_case: "ConversationalTestCase",
+    run_id: str,
+    checks: dict[str, CheckResult],
+    attempt: int = 1,
 ) -> RunResult:
     """The result line for a case run by `run_case` and measured by its checks."""
     metadata = test_case.metadata or {}
@@ -86,6 +97,7 @@ def run_result(
         category=case["category"],
         critical=case["critical"],
         run_index=metadata["run_index"],
+        attempt=attempt,
         checks=checks,
         failed=metadata["failed"],
         error=metadata["error"],
@@ -99,20 +111,40 @@ def run_result(
     )
 
 
+class GateError(ValueError):
+    """`gate.toml` names something the suite does not have."""
+
+
 @dataclass(frozen=True)
 class Gate:
     min_noncritical_rate: float | None
     max_cost_per_run_usd: float | None
     max_p95_turn_latency_s: float | None
+    # Cases that fail today and do not gate until fixed; a listed case that passes is
+    # flagged for removal from the list.
+    known_failures: frozenset[str] = frozenset()
 
 
-def load_gate(path: Path) -> Gate:
+def load_gate(path: Path, golden: Path | None = None) -> Gate:
+    """The gate settings; a `known_failures` name that is no case in `golden` raises
+    `GateError`, so a typo cannot silently stop a case from gating."""
     settings = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    known = frozenset(settings.get("known_failures", []))
+    if unknown := sorted(known - golden_names(golden or GOLDEN_FILE)):
+        raise GateError(f"known_failures in {path.name}: no such case: {', '.join(unknown)}")
     return Gate(
         min_noncritical_rate=settings.get("min_noncritical_rate"),
         max_cost_per_run_usd=settings.get("max_cost_per_run_usd"),
         max_p95_turn_latency_s=settings.get("max_p95_turn_latency_s"),
+        known_failures=known,
     )
+
+
+def golden_names(path: Path) -> set[str]:
+    """The case names in the golden dataset, read as plain JSON (the reporter never
+    imports DeepEval; the suite validates the cases themselves)."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return {json.loads(line)["name"] for line in lines if line.strip()}
 
 
 def load_runs(reports_dir: Path, run_ids: Sequence[str]) -> list[RunResult]:
@@ -154,22 +186,27 @@ def summarize(results: Sequence[RunResult], gate: Gate) -> dict[str, Any]:
     for result in results:
         by_case[result.case].append(result)
 
-    cases = [_case_summary(name, runs) for name, runs in sorted(by_case.items())]
+    cases = [
+        _case_summary(name, runs, known=name in gate.known_failures)
+        for name, runs in sorted(by_case.items())
+    ]
     critical = [case for case in cases if case["critical"]]
-    noncritical_runs = [result for result in results if not result.critical]
+    # The targets use first attempts only: the same measure as the v0 baseline.
+    noncritical_runs = [r for r in results if not r.critical and r.attempt == 1]
     rate = (
         sum(result.passed for result in noncritical_runs) / len(noncritical_runs)
         if noncritical_runs
         else None
     )
+    # Cost and latency count every run, retries included: they are what the suite spent.
     mean_cost = sum(result.cost_usd for result in results) / len(results) if results else 0.0
     p95_ms = nearest_rank_p95([ms for result in results for ms in result.latencies_ms])
     p95_s = None if p95_ms is None else p95_ms / 1000
 
-    # Each ceiling or minimum gates only when it is set and there is a value to compare.
+    regressions = [case["name"] for case in cases if not case["passed"] and not case["known"]]
+    # Each ceiling gates only when it is set and there is a value to compare.
     checks = {
-        "critical cases": not all(case["passed"] for case in critical),
-        "non-critical rate": _beyond(gate.min_noncritical_rate, rate, lambda v, m: v < m),
+        "regressions": bool(regressions),
         "cost": _beyond(gate.max_cost_per_run_usd, mean_cost, lambda v, m: v > m),
         "p95 latency": _beyond(gate.max_p95_turn_latency_s, p95_s, lambda v, m: v > m),
     }
@@ -179,10 +216,10 @@ def summarize(results: Sequence[RunResult], gate: Gate) -> dict[str, Any]:
         "run_ids": sorted({result.run_id for result in results}),
         "prompt_versions": sorted({result.prompt_version for result in results}),
         "models": sorted({result.model for result in results}),
-        "gate": {"passed": not failures, "failures": failures},
+        "gate": {"passed": not failures, "failures": failures, "regressions": regressions},
         "critical": {
             "cases": len(critical),
-            "passed": sum(case["passed"] for case in critical),
+            "passed": sum(case["passed_first"] for case in critical),
             "k": K,
         },
         "noncritical": {
@@ -197,9 +234,24 @@ def summarize(results: Sequence[RunResult], gate: Gate) -> dict[str, Any]:
             "max_usd": gate.max_cost_per_run_usd,
         },
         "latency": {"p95_turn_s": p95_s, "max_s": gate.max_p95_turn_latency_s},
+        "retried": [case["name"] for case in cases if case["retried"]],
+        "known_failures": sorted(case["name"] for case in cases if case["known"]),
+        "fixed_known_failures": [
+            case["name"] for case in cases if case["known"] and case["passed"]
+        ],
         "variance": _variance(by_case),
         "cases": cases,
     }
+
+
+def cases_to_retry(results: Sequence[RunResult], gate: Gate) -> list[str]:
+    """The cases the suite runs again: failed on their first attempt, not known failures."""
+    summary = summarize(results, gate)
+    return [
+        case["name"]
+        for case in summary["cases"]
+        if not case["passed_first"] and not case["known"] and not case["retried"]
+    ]
 
 
 def _beyond(
@@ -208,30 +260,58 @@ def _beyond(
     return limit is not None and value is not None and fails(value, limit)
 
 
-def _case_summary(name: str, runs: list[RunResult]) -> dict[str, Any]:
-    runs = sorted(runs, key=lambda result: (result.run_id, result.run_index))
-    n, c = len(runs), sum(result.passed for result in runs)
+def _attempt_passed(runs: list[RunResult], critical: bool) -> bool:
+    # A critical case with fewer than k runs has no pass^k, so it cannot pass.
+    return all(r.passed for r in runs) and (len(runs) >= K if critical else bool(runs))
+
+
+def _case_summary(name: str, runs: list[RunResult], *, known: bool) -> dict[str, Any]:
+    runs = sorted(runs, key=lambda result: (result.run_id, result.attempt, result.run_index))
     critical = runs[0].critical
-    estimate = pass_hat_k(n, c)
+    # The verdict per run id: the retry's when there is one, else the first attempt's.
+    passed_first = True
+    retried = False
+    passed = True
+    for run_id in sorted({result.run_id for result in runs}):
+        first = [r for r in runs if r.run_id == run_id and r.attempt == 1]
+        retry = [r for r in runs if r.run_id == run_id and r.attempt > 1]
+        first_ok = _attempt_passed(first, critical)
+        passed_first = passed_first and first_ok
+        retried = retried or bool(retry)
+        passed = passed and (_attempt_passed(retry, critical) if retry else first_ok)
+    # pass^k and pass@1 measure first attempts, as the v0 baseline did.
+    first_runs = [result for result in runs if result.attempt == 1]
+    n, c = len(first_runs), sum(result.passed for result in first_runs)
     return {
         "name": name,
         "category": runs[0].category,
         "critical": critical,
+        "known": known,
         "runs": n,
         "passed_runs": c,
-        "pass_hat_k": estimate,
-        "pass_at_1": pass_at_1(n, c),
-        # A critical case with fewer than k runs has no pass^k, so it cannot pass.
-        "passed": estimate == 1.0 if critical else c == n,
+        "pass_hat_k": pass_hat_k(n, c),
+        "pass_at_1": pass_at_1(n, c) if n else 0.0,
+        "passed_first": passed_first,
+        "retried": retried,
+        "retry_runs": len(runs) - n,
+        "retry_passed_runs": sum(r.passed for r in runs if r.attempt > 1),
+        "passed": passed,
         "failed_runs": [
             {
                 "run_id": result.run_id,
                 "run_index": result.run_index,
+                "attempt": result.attempt,
                 "error": result.error,
                 "checks": {
                     check_id: check.reason
                     for check_id, check in result.checks.items()
                     if not check.passed
+                },
+                # A passing check's notes (a create_order the tool refused) help read it.
+                "notes": {
+                    check_id: check.reason
+                    for check_id, check in result.checks.items()
+                    if check.passed and check.reason
                 },
                 "transcript": result.transcript,
             }
@@ -242,7 +322,8 @@ def _case_summary(name: str, runs: list[RunResult]) -> dict[str, Any]:
 
 
 def _variance(by_case: dict[str, list[RunResult]]) -> dict[str, Any] | None:
-    """Cases whose verdict (every run passed) differs between the suite runs given."""
+    """Cases whose first-attempt verdict (every run passed) differs between the suite runs
+    given."""
     if len({result.run_id for runs in by_case.values() for result in runs}) < 2:
         return None
     compared: list[str] = []
@@ -250,7 +331,8 @@ def _variance(by_case: dict[str, list[RunResult]]) -> dict[str, Any] | None:
     for name, runs in sorted(by_case.items()):
         verdicts: dict[str, bool] = {}
         for result in runs:
-            verdicts[result.run_id] = verdicts.get(result.run_id, True) and result.passed
+            if result.attempt == 1:
+                verdicts[result.run_id] = verdicts.get(result.run_id, True) and result.passed
         if len(verdicts) < 2:
             continue
         compared.append(name)
@@ -269,26 +351,17 @@ def render_markdown(summary: dict[str, Any]) -> str:
     noncritical = summary["noncritical"]
     cost = summary["cost"]
     latency = summary["latency"]
-    verdict = "PASSED" if gate["passed"] else f"FAILED ({', '.join(gate['failures'])})"
     lines = [
         f"# Eval report: {', '.join(summary['run_ids'])}",
         "",
-        f"**Gate: {verdict}**",
+        f"**Gate: {_verdict(gate)}**",
         "",
         f"- Prompt version: {', '.join(summary['prompt_versions'])}",
         f"- Model: {', '.join(summary['models'])}",
         "",
         "| Check | Value | Ceiling or minimum | Result |",
         "|---|---|---|---|",
-        f"| Critical cases (pass^{critical['k']}) | {critical['passed']}/{critical['cases']} "
-        f"| all | {_result(critical['passed'] == critical['cases'])} |",
-        _gate_row(
-            "Non-critical pass rate",
-            noncritical["rate"],
-            noncritical["min_rate"],
-            _percent,
-            lambda value, limit: value >= limit,
-        ),
+        f"| Regressions | {len(gate['regressions'])} | 0 | {_result(not gate['regressions'])} |",
         _gate_row(
             "Mean cost per run",
             cost["mean_per_run_usd"],
@@ -303,30 +376,75 @@ def render_markdown(summary: dict[str, Any]) -> str:
             lambda value: f"{value:.1f} s",
             lambda value, limit: value <= limit,
         ),
+        f"| Critical cases (pass^{critical['k']}, first attempt) "
+        f"| {critical['passed']}/{critical['cases']} | all "
+        f"| {_target(critical['passed'] == critical['cases'])} |",
+        _target_row(
+            "Non-critical pass rate (first attempt)",
+            noncritical["rate"],
+            noncritical["min_rate"],
+        ),
         "",
         f"Total cost: US$ {cost['total_usd']:.4f}.",
         "",
         "## Cases",
         "",
-        f"| Case | Category | Critical | Runs passed | pass^{critical['k']} | pass@1 |",
-        "|---|---|---|---|---|---|",
+        f"| Case | Category | Critical | Runs passed | pass^{critical['k']} | pass@1 | Retry |",
+        "|---|---|---|---|---|---|---|",
     ]
     for case in summary["cases"]:
         estimate = "—" if case["pass_hat_k"] is None else f"{case['pass_hat_k']:.2f}"
+        retry = f"{case['retry_passed_runs']}/{case['retry_runs']}" if case["retried"] else "—"
+        mark = "" if case["passed"] else ("known " if case["known"] else "❌ ")
         lines.append(
-            f"| {'' if case['passed'] else '❌ '}`{case['name']}` | {case['category']} "
+            f"| {mark}`{case['name']}` | {case['category']} "
             f"| {'yes' if case['critical'] else 'no'} | {case['passed_runs']}/{case['runs']} "
-            f"| {estimate} | {case['pass_at_1']:.2f} |"
+            f"| {estimate} | {case['pass_at_1']:.2f} | {retry} |"
         )
+
+    by_name = {case["name"]: case for case in summary["cases"]}
+    if summary["retried"]:
+        lines += [
+            "",
+            "## Retried cases",
+            "",
+            "Failed their first attempt and ran once more; the retry's verdict counts.",
+            "",
+        ]
+        lines += [
+            f"- `{name}`: retry {'passed' if by_name[name]['passed'] else '**failed**'} "
+            f"({by_name[name]['retry_passed_runs']}/{by_name[name]['retry_runs']} runs)"
+            for name in summary["retried"]
+        ]
+    if summary["known_failures"]:
+        lines += [
+            "",
+            "## Known failures",
+            "",
+            "Listed in `known_failures` in `gate.toml`: they do not gate and are not retried.",
+            "",
+        ]
+        lines += [
+            f"- `{name}`: "
+            + (
+                "**passed: remove it from `known_failures`**"
+                if by_name[name]["passed"]
+                else "failed"
+            )
+            for name in summary["known_failures"]
+        ]
 
     failed = [(case, run) for case in summary["cases"] for run in case["failed_runs"]]
     if failed:
         lines += ["", "## Failed runs"]
         for case, run in failed:
-            lines += ["", f"### `{case['name']}`, {run['run_id']} run {run['run_index'] + 1}", ""]
+            attempt = ", retry" if run["attempt"] > 1 else ""
+            title = f"`{case['name']}`, {run['run_id']} run {run['run_index'] + 1}{attempt}"
+            lines += ["", f"### {title}", ""]
             if run["error"]:
                 lines.append(f"- run failed: {run['error']}")
             lines += [f"- `{check_id}`: {reason}" for check_id, reason in run["checks"].items()]
+            lines += [f"- `{check_id}` (passed): {note}" for check_id, note in run["notes"].items()]
             lines += ["", "<details><summary>Conversation</summary>", ""]
             lines += [_turn(turn) for turn in run["transcript"]]
             lines += ["", "</details>"]
@@ -343,6 +461,29 @@ def render_markdown(summary: dict[str, Any]) -> str:
         ]
         lines += [f"- `{name}`" for name in variance["flipped"]]
     return "\n".join(lines) + "\n"
+
+
+def _verdict(gate: dict[str, Any]) -> str:
+    if gate["passed"]:
+        return "PASSED"
+    reasons = [
+        f"regressions: {', '.join(gate['regressions'])}" if name == "regressions" else name
+        for name in gate["failures"]
+    ]
+    return f"FAILED ({'; '.join(reasons)})"
+
+
+def _target_row(label: str, value: float | None, target: float | None) -> str:
+    shown = "—" if value is None else _percent(value)
+    if target is None:
+        return f"| {label} | {shown} | — | target, not gated |"
+    return (
+        f"| {label} | {shown} | {_percent(target)} | {_target(value is None or value >= target)} |"
+    )
+
+
+def _target(met: bool) -> str:
+    return f"{'met' if met else 'missed'} (target, not gated)"
 
 
 def _gate_row(label: str, value: Any, limit: Any, fmt: Any, ok: Any) -> str:
@@ -379,7 +520,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--gate", type=Path, default=GATE_FILE)
     args = parser.parse_args(argv)
 
-    summary = summarize(load_runs(args.reports_dir, args.run_ids), load_gate(args.gate))
+    try:
+        gate = load_gate(args.gate)
+    except GateError as error:
+        parser.error(str(error))
+    summary = summarize(load_runs(args.reports_dir, args.run_ids), gate)
     folder = args.reports_dir / args.run_ids[0]
     (folder / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

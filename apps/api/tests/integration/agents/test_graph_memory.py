@@ -14,7 +14,7 @@ from fornada_api.agents.attendant.attendant import GraphAttendant
 from fornada_api.agents.attendant.graph import build_graph
 from fornada_api.agents.attendant.prompt import load_system_prompt
 from fornada_api.infrastructure.checkpointer import Checkpointer
-from tests.unit.agents.fakes import ScriptedChatModel
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel
 
 pytestmark = pytest.mark.anyio
 
@@ -44,7 +44,7 @@ async def open_checkpointer() -> Checkpointer:
 
 
 def attendant(checkpointer: Checkpointer, model: ScriptedChatModel) -> GraphAttendant:
-    graph = build_graph(model, [], PROMPT).compile(checkpointer=checkpointer.saver)
+    graph = build_graph(model, [], PROMPT, clock=CLOCK).compile(checkpointer=checkpointer.saver)
     return GraphAttendant(graph, before_turn=checkpointer.ensure_setup)
 
 
@@ -139,7 +139,7 @@ async def test_stored_answer_keeps_its_prompt_version(
     model = ScriptedChatModel(answers=[AIMessage("oi")])
     agent = attendant(checkpointer, model)
     await agent.reply(conversation, "oi")
-    graph = build_graph(model, [], PROMPT).compile(checkpointer=checkpointer.saver)
+    graph = build_graph(model, [], PROMPT, clock=CLOCK).compile(checkpointer=checkpointer.saver)
     stored = (await graph.aget_state(config(conversation))).values["messages"]
     answers = [m for m in stored if isinstance(m, AIMessage)]
     assert [m.response_metadata["prompt_version"] for m in answers] == [PROMPT.version]

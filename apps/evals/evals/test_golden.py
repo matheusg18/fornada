@@ -14,19 +14,20 @@ from deepeval import assert_test
 from deepeval.metrics import BaseConversationalMetric
 
 from fornada_evals.checks import CHECKS, Check
-from fornada_evals.dataset import GoldenCase, load_cases
+from fornada_evals.dataset import GoldenCase, case_runs, load_cases
 from fornada_evals.report import CheckResult, run_result
 from fornada_evals.runner import run_case
 
 GOLDEN = Path(__file__).parents[1] / "datasets" / "golden.jsonl"
-CRITICAL_RUNS = 3
+# Set by `uv run task evals` on its retry pass: the attempt, and the cases to run again.
+ATTEMPT_ENV = "EVALS_ATTEMPT"
+CASES_ENV = "EVALS_CASES"
 
 
 def _runs() -> list[object]:
     return [
         pytest.param(case, run_index, id=f"{case.name}-run{run_index + 1}")
-        for case in load_cases(GOLDEN)
-        for run_index in range(CRITICAL_RUNS if case.metadata.critical else 1)
+        for case, run_index in case_runs(load_cases(GOLDEN), os.environ.get(CASES_ENV))
     ]
 
 
@@ -46,15 +47,16 @@ def test_golden(case: GoldenCase, run_index: int, database_url: str, results_fil
     for metric in _metrics(case):
         try:
             metric.measure(test_case)
-            passed = metric.is_successful()
+            # A passing check keeps its notes (a create_order the tool refused).
             checks[metric.check_id] = CheckResult(
-                passed=passed, reason=None if passed else metric.reason
+                passed=metric.is_successful(), reason=metric.result_reason
             )
         except Exception as error:
             checks[metric.check_id] = CheckResult(
                 passed=False, reason=f"check raised {type(error).__name__}: {error}"
             )
-    result = run_result(test_case, os.environ["EVALS_RUN_ID"], checks)
+    attempt = int(os.environ.get(ATTEMPT_ENV, "1"))
+    result = run_result(test_case, os.environ["EVALS_RUN_ID"], checks, attempt)
     with results_file.open("a", encoding="utf-8") as file:
         file.write(result.model_dump_json() + "\n")
 

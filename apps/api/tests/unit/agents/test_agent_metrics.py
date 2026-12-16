@@ -24,7 +24,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from fornada_api.agents.attendant.attendant import GraphAttendant, is_first_completed_turn
 from fornada_api.agents.attendant.graph import build_graph
 from fornada_api.agents.attendant.metrics import TokenPrices
-from tests.unit.agents.fakes import ScriptedChatModel, tool_call
+from tests.unit.agents.fakes import CLOCK, ScriptedChatModel, tool_call
 from tests.unit.agents.test_agent_tracing import (
     PROMPT,
     TOOLS,
@@ -62,7 +62,9 @@ ALLOWED_ATTRIBUTES = {
 
 
 def build(model: ScriptedChatModel, *, capture_content: bool = False) -> tuple[GraphAttendant, Any]:
-    graph = build_graph(model, TOOLS, PROMPT, capture_content=capture_content, prices=PRICES)
+    graph = build_graph(
+        model, TOOLS, PROMPT, clock=CLOCK, capture_content=capture_content, prices=PRICES
+    )
     compiled = graph.compile(checkpointer=InMemorySaver())
     attendant = GraphAttendant(compiled, capture_content=capture_content, request_model=MODEL)
     return attendant, compiled
@@ -342,7 +344,7 @@ async def test_failed_first_turn_counts_on_the_retry(metric_reader: InMemoryMetr
     saver = InMemorySaver()
 
     def attendant(model: ScriptedChatModel) -> GraphAttendant:
-        graph = build_graph(model, TOOLS, PROMPT, prices=PRICES)
+        graph = build_graph(model, TOOLS, PROMPT, clock=CLOCK, prices=PRICES)
         return GraphAttendant(graph.compile(checkpointer=saver), request_model=MODEL)
 
     conversation = uuid.uuid4()

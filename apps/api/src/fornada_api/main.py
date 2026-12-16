@@ -25,6 +25,7 @@ from fornada_api.core.telemetry import (
 )
 from fornada_api.infrastructure.checkpointer import Checkpointer
 from fornada_api.infrastructure.engine import get_engine
+from fornada_api.services.clock import SystemClock
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +60,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         capture = settings.telemetry.enabled and settings.telemetry.capture_content
         llm = settings.llm.active
         prices = TokenPrices(llm.input_usd_per_mtok, llm.output_usd_per_mtok)
+        # One clock for the graph and the tools: the date the model is told is
+        # the date the business rules check.
+        clock = SystemClock(settings.app.timezone)
         graph = build_graph(
             build_chat_model(settings.llm),
-            default_tools(),
+            default_tools(clock),
             prompt,
+            clock=clock,
             capture_content=capture,
             prices=prices,
         )

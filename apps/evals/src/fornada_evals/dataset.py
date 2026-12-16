@@ -34,6 +34,9 @@ type CheckId = Literal[
 ]
 
 
+CRITICAL_RUNS = 3  # a critical case gates on pass^3
+
+
 class DatasetError(ValueError):
     """A golden case that cannot run; the message names the case."""
 
@@ -164,3 +167,19 @@ def render(text: str, run_day: dt.date) -> str:
                 return _WEEKDAYS[day.weekday()]
 
     return _PLACEHOLDER.sub(replace, text)
+
+
+def case_runs(cases: list[GoldenCase], only: str | None = None) -> list[tuple[GoldenCase, int]]:
+    """Each case with its run indexes: 3 for a critical case, 1 otherwise. `only` is a
+    comma-separated list of case names (`EVALS_CASES`, the suite's retry); unset or empty
+    keeps every case. Exact names, not `pytest -k`: that matches substrings, and
+    `date-` would also select `capacity-next-free-date`."""
+    names = {name.strip() for name in (only or "").split(",") if name.strip()}
+    if unknown := sorted(names - {case.name for case in cases}):
+        raise DatasetError(f"EVALS_CASES: no such case: {', '.join(unknown)}")
+    return [
+        (case, run_index)
+        for case in cases
+        if not names or case.name in names
+        for run_index in range(CRITICAL_RUNS if case.metadata.critical else 1)
+    ]

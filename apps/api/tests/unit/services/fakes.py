@@ -45,6 +45,8 @@ class FakeDb:
     messages: list[SentMessage] = field(default_factory=list)
     escalations: list[Escalation] = field(default_factory=list)
     saves: int = 0
+    # Days whose capacity lock was taken, in order.
+    locked_days: list[dt.date] = field(default_factory=list)
 
 
 class FakeCatalogRepository:
@@ -74,6 +76,9 @@ class FakeCapacityRepository:
 
     async def get_override(self, day: dt.date) -> CapacityOverride | None:
         return next((o for o in self.db.overrides if o.date == day), None)
+
+    async def lock_day(self, day: dt.date) -> None:
+        self.db.locked_days.append(day)
 
     async def used_kg(self, day: dt.date) -> Decimal:
         return sum(

@@ -67,3 +67,15 @@ class CouponNotAllowed(DomainError):
 
 class CouponNotApplicable(DomainError):
     """The order cannot take a coupon (status, or it already has one)."""
+
+
+class DeliveryDateInPast(DomainError):
+    pass
+
+
+class LeadTimeNotMet(DomainError):
+    """The delivery date is earlier than the product's minimum lead time allows."""
+
+
+class CapacityExceeded(DomainError):
+    """The delivery date has less free oven capacity than the order's weight."""

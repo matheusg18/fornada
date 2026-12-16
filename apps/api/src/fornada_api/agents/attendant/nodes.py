@@ -1,6 +1,7 @@
 """The graph's model node, and the wrapper around each call of LangGraph's
 prebuilt `ToolNode`."""
 
+import datetime as dt
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
@@ -14,12 +15,24 @@ from langgraph.types import Command
 from opentelemetry.trace import Span, SpanKind, StatusCode
 
 from fornada_api.agents.attendant import metrics, span_content, tracing
-from fornada_api.agents.attendant.prompt import SystemPrompt
+from fornada_api.agents.attendant.prompt import SystemPrompt, date_line
 from fornada_api.agents.attendant.state import AttendantState
+from fornada_api.services.clock import Clock
 from fornada_api.services.errors import InvalidPhone
 from fornada_api.services.phones import normalize_phone
 
 PROMPT_VERSION_KEY = "prompt_version"
+TODAY_KEY = "today"
+
+
+def make_stamp_today(clock: Clock):
+    """The turn's first node: reads the clock once and keeps the date in the
+    state, so a turn's model calls agree on the day and the checkpoint records it."""
+
+    async def stamp_today(state: AttendantState) -> dict[str, Any]:
+        return {TODAY_KEY: clock.today().isoformat()}
+
+    return stamp_today
 
 
 def make_call_model(
@@ -31,8 +44,10 @@ def make_call_model(
 ):
     """The model node, with `tools` bound to `model` once, when the graph is built.
 
-    The system prompt goes first in every call and is never returned, so it is
-    not saved in the conversation. The answer records the prompt version.
+    The system message goes first in every call and is never returned, so it is
+    not saved in the conversation: the prompt, then a line with the turn's date
+    (`stamp_today`). The answer records the prompt version, which the date
+    line does not change.
     With `capture_content`, the `chat` span also carries what was sent and
     what came back. With `prices`, each call that returns usage adds its cost
     to `fornada.gen_ai.cost`.
@@ -48,6 +63,7 @@ def make_call_model(
     # its `thread_id` is the conversation id.
     async def call_model(state: AttendantState, config: RunnableConfig) -> dict[str, Any]:
         thread_id = (config.get("configurable") or {}).get("thread_id")
+        today = date_line(dt.date.fromisoformat(state[TODAY_KEY]))
         # Known before the call, so samplers see them at span start. `None`
         # values are filtered below: OTel rejects them with a warning.
         attributes = {
@@ -62,7 +78,7 @@ def make_call_model(
         # Input at span start, so a failed call still shows what was sent.
         if capture_content:
             attributes[tracing.GEN_AI_SYSTEM_INSTRUCTIONS] = span_content.system_instructions(
-                prompt.text
+                prompt.text, today
             )
             attributes[tracing.GEN_AI_INPUT_MESSAGES] = span_content.input_messages(
                 state["messages"]
@@ -88,7 +104,7 @@ def make_call_model(
             start = time.perf_counter()
             try:
                 answer = await model_with_tools.ainvoke(
-                    [SystemMessage(prompt.text), *state["messages"]]
+                    [SystemMessage(f"{prompt.text}\n\n{today}"), *state["messages"]]
                 )
             except Exception as error:
                 span.set_status(StatusCode.ERROR)

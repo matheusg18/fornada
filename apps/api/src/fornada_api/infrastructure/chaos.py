@@ -2,7 +2,8 @@
 
 One `Chaos` per process, built from `ChaosSettings` when `CHAOS__ENABLED` is on
 and handed to the tools; `None` means off. It draws the delay of each tool
-call, decides whether a `check_capacity` call fails, and remembers which
+call, decides whether a call that reads capacity (`check_capacity`,
+`create_order`) fails, and remembers which
 conversations already had a quote, so their later prices rise.
 
 Draws come from one `random.Random(seed)`: with a seed, the same sequence of
@@ -32,7 +33,7 @@ class Chaos:
         return self._random.randint(self._latency_min_ms, self._latency_max_ms)
 
     def capacity_fails(self) -> bool:
-        """Whether this `check_capacity` call fails."""
+        """Whether this call that reads capacity (check_capacity, create_order) fails."""
         return self._random.random() < self._capacity_failure_rate
 
     def price_factor(self, conversation_id: str) -> Decimal:

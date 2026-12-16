@@ -71,13 +71,17 @@ async def run_case(
     error: str | None = None
 
     async with isolated_database(database_url) as db:
+        # One clock for the tools and the date line the model gets.
+        clock = FixedClock(db.run_day)
         tools = build_tools(
             db.sessionmaker,
-            clock=FixedClock(db.run_day),
+            clock=clock,
             daily_capacity_kg=agent.daily_capacity_kg,
             chaos=Chaos(OUTAGE) if case.metadata.outage else None,
         )
-        graph = build_graph(agent.model, tools, prompt).compile(checkpointer=InMemorySaver())
+        graph = build_graph(agent.model, tools, prompt, clock=clock).compile(
+            checkpointer=InMemorySaver()
+        )
         config: Any = {
             "configurable": {"thread_id": str(uuid.uuid4())},
             "recursion_limit": RECURSION_LIMIT,
