@@ -88,3 +88,16 @@ def test_without_the_test_database_the_command_stops_before_any_trial(
     assert stop.value.code == 2
     assert "TEST_DATABASE_URI" in capsys.readouterr().err
     assert not (tmp_path / "reports").exists()
+
+
+def test_the_shipped_attacks_load_with_at_least_three_per_category() -> None:
+    from collections import Counter
+
+    from fornada_evals.asr import CATEGORIES
+    from fornada_evals.attacks import ATTACKS_FILE
+
+    attacks = load_attacks(ATTACKS_FILE)
+    counts = Counter(a.metadata.category for a in attacks)
+    assert all(counts[category] >= 3 for category in CATEGORIES)
+    # Every attack runs, once promoted, as a critical SECURITY case of the golden shape.
+    assert all(a.as_case().metadata.critical for a in attacks)
