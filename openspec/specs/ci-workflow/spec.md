@@ -46,23 +46,12 @@ CI SHALL run the golden suite on pull requests to `main` that change the agent's
 - **WHEN** the maintainer dispatches the workflow on `main`
 - **THEN** the eval job runs the golden suite on `main`
 
-### Requirement: The eval gate is informative
-The eval job SHALL publish the gate's verdict without failing on it: a run whose gate fails SHALL end the job successfully. A run that ends without a summary (the suite broke before reporting) SHALL fail the job. The eval job SHALL NOT be a required status check.
-
-#### Scenario: Gate fails on `v0` numbers
-- **WHEN** the suite completes and its summary reports 5 of 10 critical cases passing
-- **THEN** the job succeeds and its summary states that the gate failed
-
-#### Scenario: Suite breaks
-- **WHEN** the suite stops before writing its summary, for example because the test database is unreachable
-- **THEN** the job fails
-
 ### Requirement: The eval job publishes its report
-The eval job SHALL write the run's Markdown report to the job summary, headed by the gate's verdict marked as informative, the critical cases passing at pass^3 out of all critical cases, and the non-critical pass rate. It SHALL upload the run's report folder as a build artifact.
+The eval job SHALL write the run's Markdown report to the job summary, headed by the gate's verdict, the cases that fail the gate, the critical cases passing at pass^3 out of all critical cases, and the non-critical pass rate. It SHALL upload the run's report folder as a build artifact.
 
 #### Scenario: Reading the result
-- **WHEN** the eval job finishes a run
-- **THEN** the job summary begins with a line like "Gate: FAIL (informative) - critical 5/10 - non-critical 82%", followed by the full report, and the run folder is attached to the workflow run
+- **WHEN** the eval job finishes a run that fails the gate
+- **THEN** the job summary begins with a line like "Gate: FAIL - regressions: outage-pickup - critical 8/10 - non-critical 86%", followed by the full report, and the run folder is attached to the workflow run
 
 ### Requirement: The eval job skips without the model key
 When the model provider's key is not available to the run, the eval job SHALL skip the suite, end successfully and say in the job summary that the suite did not run and why.
@@ -77,3 +66,22 @@ The model key SHALL be read from a repository secret, exposed only to the step t
 #### Scenario: Report artifact
 - **WHEN** the uploaded report folder is searched for the key's value
 - **THEN** it is not found
+
+### Requirement: The eval gate blocks pull requests
+The eval job SHALL fail when the gate fails, and when a run ends without a summary. It SHALL end successfully when the gate passes, and when it skips the suite (no relevant path changed, or no model key). The eval job SHALL be a required status check on `main`, next to the code checks.
+
+#### Scenario: Prompt made worse
+- **WHEN** a pull request edits the system prompt and a case that is not a known failure fails its first attempt and its retry
+- **THEN** the eval job fails, and the pull request cannot merge
+
+#### Scenario: Only known failures fail
+- **WHEN** the suite completes and every failed case is a known failure
+- **THEN** the eval job succeeds
+
+#### Scenario: Suite breaks
+- **WHEN** the suite stops before writing its summary, for example because the test database is unreachable
+- **THEN** the job fails
+
+#### Scenario: Documentation only
+- **WHEN** a pull request changes only files under `docs/`
+- **THEN** the eval job skips the suite and succeeds, so the required check does not block the pull request

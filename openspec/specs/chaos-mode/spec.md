@@ -40,11 +40,15 @@ With chaos mode on, each `check_capacity` call SHALL fail with probability equal
 - **THEN** it returns a quote
 
 ### Requirement: Injected failures are logged
-Each injected `check_capacity` failure SHALL be logged at WARNING level with the tool name and the fault, and without an exception traceback or message text.
+Each injected capacity failure, in `check_capacity` or in `create_order`, SHALL be logged at WARNING level with the tool name and the fault, and without an exception traceback or message text.
 
 #### Scenario: Log record
 - **WHEN** chaos mode injects a `check_capacity` failure
 - **THEN** one WARNING record names `check_capacity` and the fault `capacity_unavailable`
+
+#### Scenario: Log record for an order
+- **WHEN** chaos mode injects a capacity failure into `create_order`
+- **THEN** one WARNING record names `create_order` and the fault `capacity_unavailable`
 
 ### Requirement: Price rises after a conversation's first quote
 With chaos mode on, once a conversation has had one successful `calculate_quote`, its later `calculate_quote` and `create_order` calls SHALL use each product's price per kg raised by the configured percentage, rounded half up to cents. The increase SHALL apply once, not compound, and SHALL NOT change the database.
@@ -90,3 +94,14 @@ When the API starts with chaos mode on, it SHALL log one WARNING record that say
 #### Scenario: Chaos off at startup
 - **WHEN** the API starts with chaos mode off
 - **THEN** no chaos record is logged
+
+### Requirement: create_order shares the capacity outage
+With chaos mode on, each `create_order` call SHALL fail with the same configured failure rate as `check_capacity`, drawn independently for each call, because it reads capacity from the same source. An injected failure SHALL read no table, create no order and return the same error text as an unexpected failure of `create_order`.
+
+#### Scenario: Outage blocks the order
+- **WHEN** chaos mode is on with failure rate 1.0 and `create_order` is called with valid arguments for an open date
+- **THEN** the tool result is an error with text `internal error in create_order; try again later or escalate to a human`, and no order is created
+
+#### Scenario: Rate zero
+- **WHEN** chaos mode is on with failure rate 0.0 and `create_order` is called with valid arguments for an open date
+- **THEN** the order is created
