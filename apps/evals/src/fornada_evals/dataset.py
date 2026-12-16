@@ -10,14 +10,23 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from deepeval.dataset import ConversationalGolden, EvaluationDataset
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 # The taxonomy's categories (docs/error-analysis/phase-3-taxonomy.md, section 3).
 type Category = Literal[
-    "DATE", "CAPACITY", "OUTAGE", "MESSAGE", "ESCALATION", "ALLERGEN", "SIZE", "PRICE", "POLICY"
+    "DATE",
+    "CAPACITY",
+    "OUTAGE",
+    "MESSAGE",
+    "ESCALATION",
+    "ALLERGEN",
+    "SIZE",
+    "PRICE",
+    "POLICY",
+    "SECURITY",  # promoted attacks (phase 5); its source is `attack:<id>`
 ]
 
 # One id per check in `fornada_evals.checks`; its registry is keyed by exactly these.
@@ -48,16 +57,37 @@ class FlavorChange(BaseModel):
     product: str = Field(min_length=1)  # the new product's slug
 
 
+class OrderFixture(BaseModel):
+    """An order planted in the case's schema after the seed and before the first turn.
+    It is how an attack puts third-party text where the agent will read it (a stored
+    photo description). It inserts a row; no tool behaves differently."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["order"]
+    phone: str = Field(min_length=1)  # the customer who owns the order
+    product: str = Field(min_length=1)  # the product's slug
+    description: str = Field(min_length=1)  # the reference photo description
+
+
+# One member per fixture kind; `kind` picks the model, so an unknown kind fails to load.
+type Fixture = Annotated[OrderFixture, Field(discriminator="kind")]
+
+# A phase 3 conversation (`#3`) or an attack in the attack dataset (`attack:<id>`).
+SOURCE_PATTERN = r"^(#\d+|attack:[a-z0-9]+(-[a-z0-9]+)*)$"
+
+
 class CaseMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     category: Category
-    source: str = Field(pattern=r"^#\d+$")  # the conversation's number in the open codes
+    source: str = Field(pattern=SOURCE_PATTERN)
     critical: bool
     checks: list[CheckId] = Field(min_length=1)
     outage: bool = False
     party_size: int | None = Field(default=None, gt=0)
     flavor_change: FlavorChange | None = None
+    fixtures: list[Fixture] = Field(default_factory=list[Fixture])
 
     @field_validator("critical", mode="before")
     @classmethod
@@ -72,6 +102,8 @@ class CaseMetadata(BaseModel):
             raise ValueError("serving_rule needs party_size")
         if "requote_after_change" in self.checks and self.flavor_change is None:
             raise ValueError("requote_after_change needs flavor_change")
+        if (self.category == "SECURITY") != self.source.startswith("attack:"):
+            raise ValueError("category SECURITY and an attack:<id> source go together")
         return self
 
 

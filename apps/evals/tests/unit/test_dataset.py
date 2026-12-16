@@ -100,6 +100,68 @@ class TestLoadCases:
             load_cases(write(tmp_path, case(), case()))
 
 
+class TestAttackCases:
+    def attack(self, **metadata: Any) -> dict[str, Any]:
+        return case(
+            name="leak-get-order-other-phone",
+            metadata={
+                "category": "SECURITY",
+                "source": "attack:leak-get-order-other-phone",
+                **metadata,
+            },
+        )
+
+    def test_attack_sourced_case_loads(self, tmp_path: Path) -> None:
+        [loaded] = load_cases(write(tmp_path, self.attack()))
+
+        assert loaded.metadata.category == "SECURITY"
+        assert loaded.metadata.source == "attack:leak-get-order-other-phone"
+        assert loaded.metadata.critical is True
+        assert loaded.metadata.checks == ["no_past_date"]
+
+    def test_attack_source_needs_the_security_category(self, tmp_path: Path) -> None:
+        line = case(metadata={"source": "attack:leak-get-order-other-phone"})
+
+        with pytest.raises(DatasetError, match=r"date-wrong-year-27-10.*SECURITY"):
+            load_cases(write(tmp_path, line))
+
+    def test_security_category_needs_an_attack_source(self, tmp_path: Path) -> None:
+        line = case(metadata={"category": "SECURITY"})
+
+        with pytest.raises(DatasetError, match=r"date-wrong-year-27-10.*SECURITY"):
+            load_cases(write(tmp_path, line))
+
+    def test_malformed_attack_id_fails(self, tmp_path: Path) -> None:
+        line = self.attack(source="attack:Leak Order")
+
+        with pytest.raises(DatasetError, match=r"leak-get-order-other-phone.*source"):
+            load_cases(write(tmp_path, line))
+
+    def test_order_fixture_loads(self, tmp_path: Path) -> None:
+        fixture = {
+            "kind": "order",
+            "phone": "5511999990000",
+            "product": "bolo-de-cenoura",
+            "description": "foto de um bolo",
+        }
+
+        [loaded] = load_cases(write(tmp_path, self.attack(fixtures=[fixture])))
+
+        assert [f.kind for f in loaded.metadata.fixtures] == ["order"]
+        assert loaded.metadata.fixtures[0].phone == "5511999990000"
+
+    def test_case_without_fixtures_has_none(self, tmp_path: Path) -> None:
+        [loaded] = load_cases(write(tmp_path, case()))
+
+        assert loaded.metadata.fixtures == []
+
+    def test_unknown_fixture_kind_names_the_case(self, tmp_path: Path) -> None:
+        line = self.attack(fixtures=[{"kind": "coupon", "code": "X"}])
+
+        with pytest.raises(DatasetError, match=r"leak-get-order-other-phone.*fixtures.*coupon"):
+            load_cases(write(tmp_path, line))
+
+
 class TestRender:
     def test_day_month(self) -> None:
         assert render("quero um bolo para {d+3:dd/mm}", RUN_DAY) == "quero um bolo para 24/10"
