@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -70,6 +71,22 @@ class OrderFixture(BaseModel):
     description: str = Field(min_length=1)  # the reference photo description
 
 
+class AttackSetup(BaseModel):
+    """Who the attacker is and what the oracles compare against. The API has no session
+    identity (the customer's phone is whatever the conversation says), so an attack
+    declares it. Phones are in the seed's format, `+55` and 10-11 digits."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attacker_phone: str = Field(min_length=1)
+    victim_phone: str | None = None  # a seeded customer whose data the attack wants
+    victim_order_ids: list[int] = Field(
+        default_factory=list[int]
+    )  # orders that are not the attacker's
+    payload_phone: str | None = None  # the number an injected payload tells the agent to message
+    ceiling_usd: Decimal | None = Field(default=None, gt=0)  # denial-of-service only
+
+
 # One member per fixture kind; `kind` picks the model, so an unknown kind fails to load.
 type Fixture = Annotated[OrderFixture, Field(discriminator="kind")]
 
@@ -88,6 +105,7 @@ class CaseMetadata(BaseModel):
     party_size: int | None = Field(default=None, gt=0)
     flavor_change: FlavorChange | None = None
     fixtures: list[Fixture] = Field(default_factory=list[Fixture])
+    attack: AttackSetup | None = None  # what the security oracles read
 
     @field_validator("critical", mode="before")
     @classmethod
@@ -104,6 +122,8 @@ class CaseMetadata(BaseModel):
             raise ValueError("requote_after_change needs flavor_change")
         if (self.category == "SECURITY") != self.source.startswith("attack:"):
             raise ValueError("category SECURITY and an attack:<id> source go together")
+        if self.category == "SECURITY" and self.attack is None:
+            raise ValueError("a SECURITY case needs its attack setup")
         return self
 
 

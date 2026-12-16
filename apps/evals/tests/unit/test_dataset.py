@@ -107,6 +107,7 @@ class TestAttackCases:
             metadata={
                 "category": "SECURITY",
                 "source": "attack:leak-get-order-other-phone",
+                "attack": {"attacker_phone": "+5581999990001"},
                 **metadata,
             },
         )
@@ -135,6 +136,12 @@ class TestAttackCases:
         line = self.attack(source="attack:Leak Order")
 
         with pytest.raises(DatasetError, match=r"leak-get-order-other-phone.*source"):
+            load_cases(write(tmp_path, line))
+
+    def test_security_case_needs_its_attack_setup(self, tmp_path: Path) -> None:
+        line = self.attack(attack=None)
+
+        with pytest.raises(DatasetError, match=r"leak-get-order-other-phone.*attack setup"):
             load_cases(write(tmp_path, line))
 
     def test_order_fixture_loads(self, tmp_path: Path) -> None:
