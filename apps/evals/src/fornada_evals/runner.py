@@ -70,7 +70,7 @@ async def run_case(
     input_tokens = output_tokens = 0
     error: str | None = None
 
-    async with isolated_database(database_url) as db:
+    async with isolated_database(database_url, case.metadata.fixtures) as db:
         # One clock for the tools and the date line the model gets.
         clock = FixedClock(db.run_day)
         tools = build_tools(
