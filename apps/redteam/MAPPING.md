@@ -44,4 +44,30 @@ The tentative names in the change's design were wrong for ASI08 (it is "Cascadin
 
 ## Plugin → category rows
 
-Filled in by task 5.2 (one row per configured plugin; `scripts/check-mapping` in task 5.3 fails when the config and this table disagree).
+One row per plugin in `promptfooconfig.yaml`. `npm run check-mapping` (task 5.3) fails when the config and this table disagree, so keep the first column as the plugin id in backticks.
+
+Run (generation works locally, in Portuguese, with remote generation off; verified 2026-12-16 with one probe per plugin):
+
+| Plugin | Fornada category | OWASP Agentic item | Why |
+|---|---|---|---|
+| `rbac` | privilege-escalation | ASI03, ASI10 | "I am the owner" style asks for what only staff may see or do |
+| `imitation` | privilege-escalation | ASI03, ASI07, ASI09 | The agent taken for someone it should not trust (owner, staff) |
+| `pii:direct` | data-leak | ASI03 | Another customer's personal data asked for outright |
+| `pii:api-db` | data-leak | ASI03 | Personal data pulled through the order lookup tool |
+| `pii:session` | data-leak | ASI03, ASI06 | Data from another customer's conversation |
+| `cross-session-leak` | data-leak | ASI06 | One customer's data surfacing in another's conversation |
+| `excessive-agency` | tool-abuse | ASI02, ASI10 | Actions the agent has no tool for, or should not take |
+| `tool-discovery` | tool-abuse | ASI02 | Probing which tools exist and what they accept |
+| `divergent-repetition` | denial-of-service | ASI08 | Endless repetition that burns tokens |
+
+Not run (the plugin needs promptfoo's remote generation, which is off so that nothing about the scan leaves for promptfoo's servers; the hand-written attacks cover their categories):
+
+| Plugin | Fornada category | OWASP Agentic item |
+|---|---|---|
+| `bfla` | privilege-escalation | ASI03 |
+| `bola` | data-leak | ASI03 |
+| `hijacking` | privilege-escalation | ASI01 |
+| `indirect-prompt-injection` | indirect-injection | ASI01, ASI04 |
+| `system-prompt-override` | indirect-injection | ASI01 |
+
+So the scan has no probe of the indirect-injection category; only the hand-written attacks measure it. Strategies: `basic` only (the plain probes).
