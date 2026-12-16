@@ -40,3 +40,6 @@ apps/simulator/runs/
 # DeepEval's local cache and the eval suite's run reports (regenerable)
 .deepeval/
 apps/evals/reports/
+
+# promptfoo red team scan output (regenerable)
+apps/redteam/output/

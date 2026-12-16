@@ -1,0 +1,8 @@
+{
+  "name": "fornada-redteam",
+  "private": true,
+  "description": "promptfoo red team scan against the Fornada API",
+  "devDependencies": {
+    "promptfoo": "^0.128.0"
+  }
+}
