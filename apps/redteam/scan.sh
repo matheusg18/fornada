@@ -20,7 +20,7 @@ mkdir -p output
 
 cmd="${1:?generate or eval}"; shift
 case "$cmd" in
-  generate) exec npx promptfoo redteam generate -c promptfooconfig.yaml -o output/redteam.yaml "$@" ;;
-  eval) exec npx promptfoo redteam eval -c output/redteam.yaml -o output/results.json "$@" ;;
+  generate) exec npx promptfoo redteam generate -c promptfooconfig.yaml -o redteam.generated.yaml "$@" ;;
+  eval) exec npx promptfoo redteam eval -c redteam.generated.yaml -o output/results.json "$@" ;;
   *) echo "unknown command: $cmd" >&2; exit 1 ;;
 esac
