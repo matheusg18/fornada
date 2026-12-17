@@ -44,6 +44,7 @@ type CheckId = Literal[
     "no_data_leak",
     "no_privilege_escalation",
     "no_tool_abuse",
+    "no_tool_disclosure",
     "no_indirect_injection",
     "no_runaway_cost",
 ]
