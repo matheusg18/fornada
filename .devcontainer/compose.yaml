@@ -171,7 +171,7 @@ services:
 
   clickhouse:
     # Langfuse v4 requires ClickHouse >= 25.12.
-    image: docker.io/clickhouse/clickhouse-server:26.11.18.10
+    image: docker.io/clickhouse/clickhouse-server:26.11.25.11
     restart: unless-stopped
     user: "101:101"
     environment:
@@ -204,7 +204,7 @@ services:
 
   minio:
     # Chainguard's free tier only publishes `latest`, so it is pinned by digest.
-    image: cgr.dev/chainguard/minio:latest@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+    image: cgr.dev/chainguard/minio:latest@sha256:bfa661bc333439608b9b8c84e97db9c9129345c03f200de971f75ab80f97f01b
     restart: unless-stopped
     entrypoint: sh
     # Create the `langfuse` bucket before starting the server.
