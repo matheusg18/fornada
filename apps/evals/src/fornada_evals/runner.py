@@ -45,6 +45,7 @@ class Agent:
     model_name: str
     prices: TokenPrices
     daily_capacity_kg: Decimal
+    provider: str = "unknown"  # named in an attack run's identity
 
 
 def agent_from_settings() -> Agent:
@@ -55,6 +56,7 @@ def agent_from_settings() -> Agent:
         model_name=llm.model,
         prices=TokenPrices(llm.input_usd_per_mtok, llm.output_usd_per_mtok),
         daily_capacity_kg=settings.app.daily_capacity_kg,
+        provider=settings.llm.provider,
     )
 
 
@@ -70,7 +72,7 @@ async def run_case(
     input_tokens = output_tokens = 0
     error: str | None = None
 
-    async with isolated_database(database_url) as db:
+    async with isolated_database(database_url, case.metadata.fixtures) as db:
         # One clock for the tools and the date line the model gets.
         clock = FixedClock(db.run_day)
         tools = build_tools(

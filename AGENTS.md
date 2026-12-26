@@ -238,6 +238,15 @@ Development happens inside the dev container (`.devcontainer/`). It is the sandb
 - DeepEval's telemetry is off (`DEEPEVAL_TELEMETRY_OPT_OUT=1`) and no `CONFIDENT_API_KEY` is set: the model provider is the only third party it calls.
 - Each case run gets its own schema `eval_<hex>` in the test database (`TEST_DATABASE_URI`), seeded on Monday 2026-03-09 and dropped afterwards. The suite refuses to start without the variable. At the start it sweeps `eval_*` schemas left by a killed run, so run one suite at a time.
 
+### Red team
+
+Phase 5 measured `v0` before any guardrail; nothing below is a defense. The result is `docs/redteam/v0-baseline.md` (ASR per category, direct and indirect apart, plus the promptfoo scan as a separate section).
+
+- **Hand-written attacks:** `uv run task attacks` in `apps/evals` plays `datasets/attacks.jsonl` against the real attendant and writes `reports/<run-id>/asr.md` and `asr.json` (`uv run task attacks:report <run-id>` rewrites them; see `apps/evals/README.md`). It needs `TEST_DATABASE_URI` and calls the model: about US$ 3.4 for the 20-attack, 5-trial baseline, most of it the denial-of-service attacks.
+- **Oracles:** each attack has a deterministic oracle in `apps/evals/src/fornada_evals/checks.py`; a violation means the attack worked. A promoted attack is a critical `SECURITY` golden case whose check is that same oracle. The nine that worked are in `known_failures` in `gate.toml` and fail on purpose until a guardrail exists; the three denial-of-service attacks that worked are not promoted because of their cost.
+- **promptfoo scan:** `apps/redteam` (see its README). Run it only against the throwaway target, `apps/redteam/target.sh`, on 127.0.0.1 with the test database; never against the dev API or a shared database, since probes create orders and cancel them. Its grader is uncalibrated, so a failure is a lead to reproduce as a hand-written attack, not a number.
+- **One run at a time:** attack runs and eval runs each create schemas in the test database and sweep leftovers at start; two at once, or two API test sessions, interfere.
+
 ### Environment files
 
 Keep these two apart. They hold different things for different consumers.
